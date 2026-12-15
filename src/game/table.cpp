@@ -1073,35 +1073,6 @@ void TableScreen::drawPanels() {
     drawRecords(x, y, w, pg.y + pg.h - 2 - y);
 }
 
-void TableScreen::drawUpgradeIcon(int u, int x, int y) {
-    // 16 x 16 badges.
-    if (fc::isSuitUpgrade(u)) {
-        art::box(x, y, 16, 16, pal::suit(u), pal::ink);
-        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
-        art::pip(u, x + 5, y + 4, pal::white);
-    } else if (fc::isRankUpgrade(u)) {
-        art::box(x, y, 16, 16, pal::gold, pal::ink);
-        art::rect(x + 1, y + 1, 14, 1, pal::goldLight);
-        font::drawCentered(fc::rankLabel(fc::rankForUpgrade(u)), x + 8, y + 5, pal::ink);
-    } else if (u == fc::kSpeed) {
-        art::box(x, y, 16, 16, pal::speed, pal::ink);
-        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
-        font::draw("\xC2\xBB", x + 6, y + 5, pal::white);
-        font::draw("\xC2\xBB", x + 3, y + 5, pal::alpha(pal::white, 0.5f));
-    } else if (u == fc::kSort) {
-        // Four little piles, one per suit.
-        art::box(x, y, 16, 16, pal::paperShade, pal::ink);
-        for (int k = 0; k < 4; ++k) {
-            const int px = x + 2 + k * 3 + (k > 1 ? 1 : 0), h = 6 + (k % 2) * 2;
-            art::rect(px, y + 13 - h, 2, h, pal::suit(k));
-        }
-    } else {
-        art::box(x, y, 16, 16, pal::clubs, pal::ink);
-        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
-        font::draw("\xE2\x88\x9E", x + 4, y + 5, pal::white);
-    }
-}
-
 void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     fc::GameState& g = app_.game;
     const int lv = g.lv[u], mx = fc::maxLevel(u);
@@ -1120,7 +1091,7 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     if (st.hover || st.focused) art::rect(r.x, r.y, r.w, r.h, pal::paperHover);
     if (flash_[u] > 0) art::rect(r.x, r.y, r.w, r.h, pal::alpha(pal::goldLight, flash_[u]));
 
-    drawUpgradeIcon(u, x, y + 4);
+    widget::upgradeIcon(u, x, y + 4);
     const int tx = x + 20;
 
     // The price, on a little tag.

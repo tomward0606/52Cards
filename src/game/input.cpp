@@ -19,6 +19,7 @@ bool keyHit(int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); }
 
 void Input::update(const Canvas& canvas, float dt) {
     up = down = left = right = confirm = back = shuffle = autoToggle = stickers = pause = fullscreen = tab = false;
+    reloadArt = false;
     buyKey = -1;
     wheel = 0;
 
@@ -46,6 +47,7 @@ void Input::update(const Canvas& canvas, float dt) {
             case KEY_A: autoToggle = true; break;
             case KEY_S: stickers = true; break;
             case KEY_F11: fullscreen = true; break;
+            case KEY_F5: reloadArt = true; break;
             case KEY_TAB: tab = true; break;
             default:
                 if (k >= KEY_ONE && k <= KEY_NINE) buyKey = k - KEY_ONE;
@@ -83,6 +85,7 @@ void Input::update(const Canvas& canvas, float dt) {
     autoToggle = IsKeyPressed(KEY_A);
     stickers = IsKeyPressed(KEY_S);
     fullscreen = IsKeyPressed(KEY_F11) || (alt && IsKeyPressed(KEY_ENTER));
+    reloadArt = IsKeyPressed(KEY_F5);
     for (int k = KEY_ONE; k <= KEY_NINE; ++k)
         if (IsKeyPressed(k)) buyKey = k - KEY_ONE;
     if (IsKeyPressed(KEY_ZERO)) buyKey = 9;

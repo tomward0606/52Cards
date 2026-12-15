@@ -9,6 +9,7 @@
 #include "../core/save.hpp"
 #include "app.hpp"
 #include "art.hpp"
+#include "artkit.hpp"
 #include "audio.hpp"
 #include "font.hpp"
 #include "input.hpp"
@@ -35,6 +36,8 @@ struct Options {
     bool fixedDt = false;
     bool noAudio = false;
     std::string exportAudio;
+    std::string artDir;     // "" searches for an art folder, "-" uses none
+    std::string exportArt;
 };
 
 void usage() {
@@ -47,6 +50,10 @@ void usage() {
         "  --fixed-dt       advance exactly 1/60 s per frame\n"
         "  --no-audio       don't open an audio device\n"
         "  --export-audio D write every sound, the music and the rain as WAV files into D\n"
+        "  --art DIR        use the replacement art in DIR (art/README.md)\n"
+        "  --no-art         use only the built-in art\n"
+        "  --export-art D   write the art kit into D: templates, the built-in art,\n"
+        "                   guide sheets and the palette\n"
         "  --version        print the version\n",
         FC_VERSION);
 }
@@ -71,6 +78,13 @@ bool parseArgs(int argc, char** argv, Options& o) {
             o.noAudio = true;
         } else if (a == "--export-audio") {
             o.exportAudio = next();
+        } else if (a == "--art") {
+            o.artDir = next();
+            if (o.artDir.empty()) o.artDir = "-";
+        } else if (a == "--no-art") {
+            o.artDir = "-";
+        } else if (a == "--export-art") {
+            o.exportArt = next();
         } else if (a == "--version") {
             std::printf("52 Cards %s\n", FC_VERSION);
             return false;
@@ -128,6 +142,37 @@ Image makeIcon(int scale) {
     return img;
 }
 
+// What the art folder gave: how many files are in use and which were
+// skipped, shown in the corner for a few seconds.
+void artNotice(App& app, bool reloaded) {
+    app.notice.clear();
+    const std::vector<std::string>& probs = artkit::problems();
+    const int n = artkit::loadedCount();
+    if (!reloaded && n == 0 && probs.empty()) return;
+    std::string where = artkit::folder();
+    if (where.size() > 60) where = "..." + where.substr(where.size() - 57);
+    if (where.empty()) app.notice.push_back("No art folder found: the built-in art is in use.");
+    else if (n == 0) app.notice.push_back("Art: none of your files yet in " + where + ".");
+    else app.notice.push_back("Art: using " + std::to_string(n) + (n == 1 ? " file" : " files") + " of yours, from " + where + ".");
+    const size_t shown = std::min<size_t>(probs.size(), 4);
+    for (size_t i = 0; i < shown; ++i) app.notice.push_back(probs[i]);
+    if (probs.size() > shown) app.notice.push_back("...and " + std::to_string(probs.size() - shown) + " more (see the console).");
+    app.noticeTime = 5.0f + 1.5f * static_cast<float>(shown);
+}
+
+void drawNotice(App& app, float dt) {
+    if (app.noticeTime <= 0 || app.notice.empty()) return;
+    app.noticeTime -= dt;
+    const float a = std::min(1.0f, app.noticeTime / 0.5f);
+    int w = 0;
+    for (const std::string& line : app.notice) w = std::max(w, font::width(line));
+    const int h = static_cast<int>(app.notice.size()) * 10 + 6;
+    art::rect(4, 4, w + 10, h, pal::alpha(pal::ink, 0.88f * a));
+    int y = 8;
+    for (size_t i = 0; i < app.notice.size(); ++i, y += 10)
+        font::draw(app.notice[i], 9, y, pal::alpha(i == 0 ? pal::onSky : pal::suitLight(0), a));
+}
+
 void defaultWindowSize(int& w, int& h) {
     // The largest whole multiple of 640x360 that fits in 85% of the monitor,
     // so the pixels start out perfectly square and sharp.
@@ -148,6 +193,27 @@ int main(int argc, char** argv) {
         SetTraceLogLevel(LOG_WARNING);
         const bool ok = audio::exportAll(opt.exportAudio.c_str());
         std::printf("%s\n", ok ? "Sounds written." : "Could not write the sounds.");
+        return ok ? 0 : 1;
+    }
+    if (!opt.exportArt.empty()) {
+        // The art kit is drawn by the game itself, so it needs a (hidden) window.
+        SetTraceLogLevel(LOG_WARNING);
+        SetConfigFlags(FLAG_WINDOW_HIDDEN);
+        InitWindow(Canvas::kBaseW, Canvas::kBaseH, "52 Cards");
+        if (!IsWindowReady()) {
+            std::fprintf(stderr, "52 Cards: could not open a window (is OpenGL 3.3 available?)\n");
+            return 1;
+        }
+        font::load();
+        art::load();
+        artkit::load("-");
+        scene::load();
+        const bool ok = artkit::exportKit(opt.exportArt);
+        std::printf("%s\n", ok ? "Art kit written." : "Could not write the art kit.");
+        scene::unload();
+        art::unload();
+        font::unload();
+        CloseWindow();
         return ok ? 0 : 1;
     }
     if (!opt.dataDir.empty()) fc::setDataDir(opt.dataDir);
@@ -185,7 +251,9 @@ int main(int argc, char** argv) {
 
     font::load();
     art::load();
+    artkit::load(opt.artDir);
     scene::load();
+    if (!app.scripted) artNotice(app, false);
     if (!opt.noAudio) audio::init();
     app.applyAudio();
     app.loadGame();
@@ -217,6 +285,11 @@ int main(int argc, char** argv) {
             app.setFullscreen(!app.settings.fullscreen);
             app.settings.save();
         }
+        if (g_in.reloadArt) {
+            artkit::load(opt.artDir);
+            scene::reloadArt();
+            artNotice(app, true);
+        }
         ui::beginFrame(dt);
         audio::update(dt);
 
@@ -226,6 +299,7 @@ int main(int argc, char** argv) {
         if (app.inGame) table.frame(dt);
         else title.frame(dt);
         menus::frame(app);
+        drawNotice(app, dt);
         ui::drawTooltip(app.canvas.w, app.canvas.h);
         app.canvas.end();
 
@@ -295,6 +369,7 @@ int main(int argc, char** argv) {
     app.settings.save();
     audio::shutdown();
     scene::unload();
+    artkit::unload();
     art::unload();
     font::unload();
     app.canvas.unload();

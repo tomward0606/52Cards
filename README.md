@@ -35,6 +35,7 @@ game are in [DESIGN.md](DESIGN.md).
 | Arrows, Tab, Enter | Move between buttons and press them |
 | Esc / Backspace | Menu / back |
 | F11 or Alt+Enter | Full screen |
+| F5 | Reload your own art from the `art` folder |
 | Gamepad | Stick/D-pad to move, A select, B back, X shuffle, Y Auto-Deal, LB stickers, Start menu |
 
 **Stickers** bend the rules for one deck. A pack shows three; keep one
@@ -61,6 +62,24 @@ quit. A copy of the previous save is kept as `save.txt.bak`.
 | Windows | `%APPDATA%\52 Cards\` |
 | Linux | `$XDG_DATA_HOME/52cards/` (normally `~/.local/share/52cards/`) |
 | macOS | `~/Library/Application Support/52 Cards/` |
+
+## Your own art
+
+Most of the game's pictures can be swapped for your own pixel art. That covers
+the cards and their backs, Mochi, the table, the view from the window, the
+candle, the mug, the stickers, the icons and the menu paper. Draw a PNG at
+the given size, save it in the `art` folder, and press F5 in the game.
+Anything you haven't drawn yet keeps the built-in look.
+
+[art/README.md](art/README.md) lists all 22 pictures with their sizes and
+explains what to draw in each. The kit sits beside it:
+
+| Folder | What's in it |
+|---|---|
+| `art/templates/` | A blank template with guide lines for each picture |
+| `art/current/` | The built-in art, to paint over |
+| `art/guides/` | A labelled sheet for each picture |
+| `art/palette/` | The game's colours for your editor |
 
 ## Building
 
@@ -216,6 +235,9 @@ cmake --build build/asan && ctest --test-dir build/asan --output-on-failure
 | `--script FILE` | Drive the game from a script (implies `--fixed-dt`); the commands are listed in `src/game/script.hpp` |
 | `--no-audio` | Don't open an audio device |
 | `--export-audio DIR` | Write every sound effect, the music loop and the rain loop as WAV files |
+| `--art DIR` | Take your own art from DIR in place of the `art` folder |
+| `--no-art` | Use only the built-in art |
+| `--export-art DIR` | Write the art kit (templates, built-in art, guide sheets, palette) into DIR; `--export-art art` remakes the one in the repository |
 
 Scripts click, press keys, set up game states, check them (`expect ...`) and
 take screenshots (`shot file.png 2`). The game tests and the screenshots in
@@ -256,6 +278,7 @@ assets/        icons, Windows resource, Linux .desktop file, player README
 cmake/         MinGW-w64 toolchain file
 scripts/       release packaging
 docs/          screenshots, the endgame design (ENDGAME.md)
+art/           the art kit: templates, built-in art, guide sheets, palette (art/README.md)
 external/      raylib 5.5, unmodified (zlib license)
 ```
 

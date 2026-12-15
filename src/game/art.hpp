@@ -36,4 +36,8 @@ void pip(int suit, int x, int y, Color c);  // 7x7 suit symbol
 void star(int x, int y);                    // 7x7 gold star
 void plant(int x, int y);                   // a little pot plant, 11x14
 
+// For the art kit (artkit.hpp): the built-in art for a file (an artkit::Id),
+// laid out the way a replacement would be.
+Image builtinArt(int id);
+
 } // namespace art

@@ -31,6 +31,7 @@ CONTROLS
   Arrows, Tab  Move between buttons; Enter selects
   Esc          Menu (Esc again or Backspace goes back)
   F11          Full screen (Alt+Enter works too)
+  F5           Reload your own art (see YOUR OWN ART)
 
   Gamepad      Stick or D-pad moves, A selects, B goes back, X shuffles,
                Y switches Auto-Deal, Start opens the menu.
@@ -45,6 +46,16 @@ AFTER THE FIRST PERFECT DECK
   can pick a House Rule for the next deck: a handicap that pays extra Seals
   and a new card back the first time you seal a deck under it. Your sealed
   decks and card backs are in the Collection (Esc menu or title screen).
+
+
+YOUR OWN ART
+
+  Most of the pictures in the game can be replaced with your own pixel art.
+  The art folder has a template for each one, at its exact size and with
+  guide lines. Draw a PNG, save it in the art folder under the name given,
+  and press F5 in the game. Anything you haven't drawn yet keeps the
+  built-in look. art/README.md lists the 22 pictures and explains each one,
+  and art/guides/ has a labelled sheet for each.
 
 
 YOUR SAVE
@@ -62,6 +73,8 @@ COMMAND LINE
   --window WxH    open a window of this size
   --data DIR      keep the save and settings in DIR
   --no-audio      do not open an audio device
+  --art DIR       take your own art from DIR in place of the art folder
+  --no-art        use only the built-in art
   --version       print the version
 
 

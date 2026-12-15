@@ -66,6 +66,8 @@ src/game   main.cpp (296)         start-up, main loop, window, requests
            ui.cpp (252)           immediate-mode UI: layers, focus, repeat, tips
            font.cpp (413)         bitmap font, three sizes, superscripts
            audio.cpp (406)        synthesised effects and music
+           artkit.cpp (260)       your own art: the 22 files, their sizes, loading, checks
+           artexport.cpp (947)    writes the art kit: templates, guide sheets, palette
            art.cpp, fx.cpp, canvas.cpp, input.cpp, widgets.cpp, script.cpp, ...
 ```
 
@@ -346,6 +348,14 @@ The look has been redone as a room.
   never lose pixels. Large numbers and banners have a soft letterpress
   shadow, not a heavy outline. Superscript digits cover the few numbers too
   big to name ("8.07×10⁶⁷").
+- **Your own art.** The cards, Mochi, the props, the stickers, the icons,
+  the menu paper and the big painted pictures (the table, the view, the sill)
+  can each be replaced by a PNG in `art/`, one file at a time, with F5 to
+  reload. The game draws the movement and effects around them, so
+  an artist only paints frames. The game also writes its own kit: a template
+  with guide lines for each file, its built-in art in the same layout, and a
+  labelled guide sheet whose boxes come from the same layout code as the
+  game, so they can't drift apart ([art/README.md](art/README.md)).
 - **Weak spots.** There is one scene: day and night following the real
   clock are not built yet. The card faces are simple: a rank and one big
   pip. The notebook is text-heavy in the late game.

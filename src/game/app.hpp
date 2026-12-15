@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "../core/rng.hpp"
 #include "../core/rules.hpp"
@@ -32,6 +33,8 @@ struct App {
     bool saveSoon = false;      // something worth saving changed
     int nextRule = 0;           // House Rule picked for the next deck (fc::Rule)
     int lastSeals = 0;          // Seals paid by the deck just sealed
+    std::vector<std::string> notice;  // a few lines shown in the corner for a while
+    float noticeTime = 0;             // seconds left to show them
 
     bool loadGame();
     bool saveGame();

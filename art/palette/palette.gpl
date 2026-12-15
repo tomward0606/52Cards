@@ -1,0 +1,140 @@
+GIMP Palette
+Name: 52 Cards
+Columns: 8
+#
+# Ink and paper
+ 46  34  53	Ink
+ 74  59  82	Ink, soft
+128 109 128	Muted text
+255 248 236	Paper
+240 227 204	Paper shade
+255 239 200	Paper hover
+255 255 255	White
+212 199 186	Disabled
+143 127 134	Disabled text
+# Cards
+255 251 242	Card face
+230 220 200	Card shade
+185 169 143	Card edge
+213  47  56	Hearts
+ 40 116 208	Diamonds
+ 39 134  74	Clubs
+116  81 184	Spades
+255 138 144	Hearts, light
+142 193 255	Diamonds, light
+127 216 159	Clubs, light
+195 168 245	Spades, light
+# Gold and accents
+245 198 107	Gold
+208 149  74	Gold, dark
+255 230 170	Gold, light
+244 182 194	Tape pink
+168 230 193	Tape mint
+245 184 216	Sticker pink
+111 143 203	Quick Hands blue
+255 143 163	Heart pink
+255 196 207	Heart pink, light
+# Card backs
+ 91  63 110	Classic
+128  97 160	Classic, light
+140  42  46	Wax
+184  68  63	Wax, light
+107  74  43	Shelf
+142 106  62	Shelf, light
+ 31 111 120	Swift
+ 47 163 166	Swift, light
+ 91  44 131	Jester
+242 193  78	Jester gold
+ 43  92  58	Ledger
+ 62 132  86	Ledger, light
+ 26  30  58	Midnight
+ 46  53  99	Midnight, light
+166 124  26	Gold Leaf
+224 181  74	Gold Leaf, light
+122  92  62	Hourglass
+201 166 107	Hourglass, light
+# Mochi
+ 59  36  32	Outline
+233 151  92	Fur
+246 178 122	Fur, light
+196 107  53	Stripes
+184  97  47	Fur, shade
+255 242 226	White fur
+242 160 174	Nose and ears
+# Table wood
+ 36  22  26	Wood 1
+ 52  33  31	Wood 2
+ 71  45  37	Wood 3
+ 92  59  45	Wood 4
+113  74  54	Wood 5
+135  91  64	Wood 6
+# Felt mat
+ 26  21  33	Felt 1
+ 34  27  43	Felt 2
+ 43  35  54	Felt 3
+ 53  43  65	Felt 4
+ 64  52  77	Felt 5
+ 75  61  88	Felt 6
+185 164 196	Stitching
+# Window frame and sill
+ 42  27  24	Frame, dark
+ 74  48  36	Frame
+110  73  52	Frame, light
+122  81  57	Sill
+147 100  73	Sill, lit edge
+108  70  50	Sill grain
+160 113  79	Sill front edge
+# Night sky and city
+ 14  17  36	Sky 1
+ 19  23  46	Sky 2
+ 25  30  58	Sky 3
+ 32  38  70	Sky 4
+ 40  47  83	Sky 5
+ 50  56  98	Sky 6
+ 17  20  40	Near buildings
+ 28  33  64	Far buildings
+255 197 110	Window, warm
+255 226 168	Window, pale
+159 211 255	Window, blue
+138 122 106	Far window
+255 180  92	Street light
+255 217 160	Street light, pale
+127 209 201	Sign, teal
+255 154 176	Sign, pink
+# Rain and glass
+184 198 240	Rain, near
+142 156 203	Rain, far
+220 230 255	Drop
+201 212 245	Drop trail
+180 189 214	Mist
+220 228 255	Zzz
+# Candle, mug and plant
+138  94  34	Brass, dark
+217 165  72	Brass
+244 207 122	Brass, light
+244 231 206	Wax
+220 201 168	Wax, shade
+255 248 234	Wax, light
+245 145  62	Flame, outer
+255 210 122	Flame
+255 246 220	Flame, core
+231 136 155	Mug
+192 101 122	Mug, shade
+247 179 192	Mug, light
+251 230 234	Mug rim
+110  59  38	Tea
+232 226 240	Steam
+111 175 106	Leaf
+143 208 138	Leaf, light
+217 138  98	Pot
+192 113  76	Pot, shade
+# Fairy lights and wire
+255 217 138	Bulb, warm
+255 184 107	Bulb, orange
+255 233 194	Bulb, pale
+255 163 163	Bulb, pink
+ 26  20  20	Light wire
+ 58  42  54	Binding hole
+201 196 214	Binding wire
+111 106 128	Binding wire, shade
+ 74  70  88	Binding wire, dark

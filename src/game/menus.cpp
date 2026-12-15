@@ -575,20 +575,6 @@ void confirmSealMenu(App& app) {
     else if (g_in.back) goBack(app);
 }
 
-void talentIcon(int t, int x, int y) {
-    if (t == fc::kStickyFingers) {
-        art::box(x, y, 18, 18, pal::spades, pal::ink);
-        art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
-        widget::sticker(fc::kMagnet, false, x + 4, y + 4);
-        return;
-    }
-    static const Color kColors[fc::kTalentCount] = {pal::clubs, pal::gold, pal::diamonds, pal::hearts, pal::spades};
-    static const char* const kGlyphs[fc::kTalentCount] = {"\xE2\x88\x9E", "+", "%", "\xC2\xBB", "+"};
-    art::box(x, y, 18, 18, kColors[t], pal::ink);
-    art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
-    font::drawCentered(kGlyphs[t], x + 9, y + 6, t == fc::kBigTips ? pal::ink : pal::white);
-}
-
 std::string talentEffect(int t, int lv) {
     switch (t) {
     case fc::kOldHabits: return lv > 0 ? "Every deck starts with Auto-Deal" : "Start every deck with Auto-Deal";
@@ -642,7 +628,7 @@ void workshopMenu(App& app) {
         const ui::State st = ui::item(1600 + t, r);
         if (st.hover || st.focused) art::rect(r.x, r.y, r.w, r.h, pal::paperHover);
         if (t > 0) art::dottedH(r.x + 4, y - 1, r.w - 8, pal::paperShade);
-        talentIcon(t, r.x + 4, y + 5);
+        widget::talentIcon(t, r.x + 4, y + 5);
         const int tx = r.x + 28, bx = r.x + r.w - 66;
         font::draw(fc::talentName(t), tx, y + 4, pal::ink);
         font::drawRight("Lv " + std::to_string(lv) + "/" + std::to_string(mx), bx - 6, y + 4,

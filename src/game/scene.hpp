@@ -18,9 +18,11 @@ namespace scene {
 constexpr int kSidebarW = 184;  // the notebook down the right-hand side
 constexpr int kRows = 4, kCols = 13;
 constexpr int kSizes = 5;       // sprite sizes: the four rows, far to near, then one for the deck
+constexpr float kBackZ = 200.0f;  // the table's back edge, against the wall
 
-void load();    // after font::load(): builds the card sprites
+void load();    // after font::load() and artkit::load(): builds the card sprites
 void unload();
+void reloadArt();  // after artkit::load() again: rebuilds whatever replacement art changes
 
 // Lays the scene out in the left `width` pixels of a canvas `height` tall.
 // Cheap when nothing changed; re-bakes the table and sky when it did.
@@ -98,5 +100,19 @@ void drawRest(int card, bool faceUp, int pos, int dy = 0, Color tint = WHITE);
 void drawGhost(int pos);  // the faint card that marks an empty slot
 // The deck: `count` cards stacked, split and riffled while `riffle` runs 0..1.
 void drawDeck(int count, float riffle, bool riffling);
+
+// For the art kit (artkit.hpp): the built-in art for a file (an artkit::Id),
+// laid out the way a replacement would be. The table and the view lay the
+// scene out at its biggest, 776 x 540, to draw it.
+Image builtinArt(int id);
+Vector2 propBase(int which);  // where the candle (0), mug (1) and cat (2) stand
+Rectangle matArea();          // the built-in mat, in table units: x is X, y is Z
+// Where the parts of a card face go on a card w x h, from its top left: the
+// rank's 11 x 9 box, the suit symbol's 16 x 16 box and the 7 x 6 court mark
+// of Jacks, Queens and Kings.
+struct FaceLayout {
+    ui::Rect rank, pip, court;
+};
+FaceLayout faceLayout(int w, int h);
 
 }  // namespace scene

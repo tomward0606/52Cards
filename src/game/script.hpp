@@ -4,7 +4,7 @@
 //   wait N            run N frames
 //   move X Y          move the mouse (canvas pixels)
 //   click X Y         click at a point
-//   key NAME          press a key: SPACE ENTER ESCAPE A S UP DOWN LEFT RIGHT TAB F11 0-9
+//   key NAME          press a key: SPACE ENTER ESCAPE A S UP DOWN LEFT RIGHT TAB F5 F11 0-9
 //   shot FILE [S]     save the canvas as a PNG, scaled up S times (default 1)
 //   window W H        resize the window
 //   points N          set the points

@@ -30,6 +30,10 @@ readme() {  # readme <destination>: the player's README with the version filled 
     sed "s/@VERSION@/$version/" "$root/assets/README.txt" > "$1"
 }
 
+artkit() {  # artkit <stage>: the art folder. Its PNGs (if any) replace the built-in art; the kit explains how.
+    cp -R "$root/art" "$1/art"
+}
+
 # ------------------------------------------------------------------- Linux
 zig="${ZIG:-$(command -v zig || true)}"
 linux="$work/linux"
@@ -64,6 +68,7 @@ cp "$root/assets/linux/52cards.desktop" "$stage/"
 cp "$root/assets/icon-256.png" "$stage/52cards.png"
 cp "$root/external/raylib/LICENSE" "$stage/LICENSE-raylib.txt"
 readme "$stage/README.txt"
+artkit "$stage"
 tar -C "$work/stage" -czf "$dist/$name.tar.gz" "$name"
 need="$(objdump -T "$linux/52Cards" 2> /dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -t. -k2,2n -k3,3n -u | tail -n 1 || true)"
 echo "   $name.tar.gz (needs ${need:-glibc ?})"
@@ -81,7 +86,8 @@ if command -v x86_64-w64-mingw32-g++ > /dev/null; then
     cp "$windows/52Cards.exe" "$stage/"
     cp "$root/external/raylib/LICENSE" "$stage/LICENSE-raylib.txt"
     readme "$stage/README.txt"
-    sed -i 's/$/\r/' "$stage/README.txt" "$stage/LICENSE-raylib.txt"  # Notepad-friendly
+    artkit "$stage"
+    sed -i 's/$/\r/' "$stage/README.txt" "$stage/LICENSE-raylib.txt" "$stage/art/README.md"  # Notepad-friendly
     (cd "$work/stage" && cmake -E tar cf "$dist/$name.zip" --format=zip "$name")
     echo "   $name.zip"
 else
@@ -92,7 +98,7 @@ fi
 name="52Cards-$version-source"
 stage="$work/stage/$name"
 mkdir -p "$stage"
-for item in CMakeLists.txt README.md DESIGN.md assets cmake docs external scripts src tests tools; do
+for item in CMakeLists.txt README.md DESIGN.md art assets cmake docs external scripts src tests tools; do
     if [[ -e "$root/$item" ]]; then cp -R "$root/$item" "$stage/"; fi
 done
 (cd "$work/stage" && cmake -E tar cf "$dist/$name.zip" --format=zip "$name")

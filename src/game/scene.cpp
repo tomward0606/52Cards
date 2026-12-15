@@ -7,6 +7,8 @@
 
 #include "../core/rules.hpp"
 #include "art.hpp"
+#include "artkit.hpp"
+#include "canvas.hpp"
 #include "font.hpp"
 #include "palette.hpp"
 
@@ -24,7 +26,7 @@ constexpr float kK = 735.0f;
 constexpr float kD = 800.0f;
 constexpr float kQ = 0.951f;
 constexpr float kPitch = 30.0f;   // column spacing, table units
-constexpr float kZBack = 200.0f;  // the table's back edge, against the wall
+constexpr float kZBack = kBackZ;
 constexpr int kFrontH = 72;       // the strip in front of the cards
 constexpr int kCardW0 = 26, kCardH0 = 30;  // a card on the near row, pixels
 
@@ -119,9 +121,9 @@ int deckThickness(int count) { return count <= 0 ? 0 : std::clamp((count + 7) / 
 
 // ------------------------------------------------------------ card sprites
 
-void drawFaceSprite(int card, int x, int y, int w, int h) {
-    const int s = fc::suitOf(card), r = fc::rankOf(card);
-    const Color sc = pal::suit(s);
+// The built-in pieces of a card face. A replacement for any of them comes
+// from the art folder (artkit.hpp); the rest stay as drawn here.
+void drawBlankBuiltin(int x, int y, int w, int h) {
     art::rect(x + 1, y, w - 2, 1, pal::ink);
     art::rect(x + 1, y + h - 1, w - 2, 1, pal::ink);
     art::rect(x, y + 1, 1, h - 2, pal::ink);
@@ -133,40 +135,89 @@ void drawFaceSprite(int card, int x, int y, int w, int h) {
     px(x + w - 2, y + 1, pal::ink);
     px(x + 1, y + h - 2, pal::ink);
     px(x + w - 2, y + h - 2, pal::ink);
-    font::draw(fc::rankLabel(r), x + 3, y + 3, sc);
-    font::draw(kSuitGlyph[s], x + (w - 14) / 2, y + h - 16, sc, font::Big);
+}
+
+// Jack, Queen and King wear a little gold crown; x, y is the top left of a
+// 7 x 6 court mark.
+void drawCrownBuiltin(int x, int y) {
+    const int cx = x + 1, cy = y + 1;
+    for (int i = 0; i < 5; i += 2) px(cx + i, cy, pal::goldDark);
+    art::rect(cx, cy + 1, 5, 2, pal::gold);
+    px(cx + 2, cy + 1, pal::goldLight);
+}
+
+}  // namespace
+
+FaceLayout faceLayout(int w, int h) {
+    return FaceLayout{ui::Rect{3, 3, 11, 9}, ui::Rect{(w - 16) / 2, h - 18, 16, 16}, ui::Rect{w - 10, 2, 7, 6}};
+}
+
+namespace {
+
+void drawFaceSprite(int card, int size, int x, int y, int w, int h) {
+    const int s = fc::suitOf(card), r = fc::rankOf(card);
+    const Color sc = pal::suit(s);
+    const FaceLayout f = faceLayout(w, h);
+    if (artkit::has(artkit::CardBlanks))
+        artkit::drawPart(artkit::CardBlanks,
+                         Rectangle{static_cast<float>(size * 30), 0, static_cast<float>(w), static_cast<float>(h)}, x, y);
+    else
+        drawBlankBuiltin(x, y, w, h);
+    if (artkit::has(artkit::CardRanks)) artkit::drawCell(artkit::CardRanks, r, x + f.rank.x, y + f.rank.y, sc);
+    else font::draw(fc::rankLabel(r), x + f.rank.x, y + f.rank.y, sc);
+    if (artkit::has(artkit::CardPips)) artkit::drawCell(artkit::CardPips, s, x + f.pip.x, y + f.pip.y);
+    else font::draw(kSuitGlyph[s], x + f.pip.x + 1, y + f.pip.y + 2, sc, font::Big);
     if (r >= 9 && r <= 11) {
-        // Jack, Queen and King wear a little gold crown.
-        const int cx = x + w - 9, cy = y + 3;
-        for (int i = 0; i < 5; i += 2) px(cx + i, cy, pal::goldDark);
-        art::rect(cx, cy + 1, 5, 2, pal::gold);
-        px(cx + 2, cy + 1, pal::goldLight);
+        if (artkit::has(artkit::CardCourt)) artkit::drawCell(artkit::CardCourt, r - 9, x + f.court.x, y + f.court.y);
+        else drawCrownBuiltin(x + f.court.x, y + f.court.y);
     }
 }
 
+// A card back from card-backs.png, drawn at 28 x 32 or smaller: the 4-pixel
+// border is kept whole and the middle is cropped around its centre.
+void drawBackArt(int style, int x, int y, int w, int h) {
+    const Rectangle c = artkit::cell(artkit::CardBacks, style);
+    const int cx = static_cast<int>(c.x), cy = static_cast<int>(c.y);
+    const int cw = static_cast<int>(c.width), ch = static_cast<int>(c.height), b = 4;
+    const int ox = (cw - w) / 2, oy = (ch - h) / 2;  // how much of the middle is cropped off each side
+    const int mw = w - 2 * b, mh = h - 2 * b;
+    auto part = [&](int sx, int sy, int pw, int ph, int dx, int dy) {
+        artkit::drawPart(artkit::CardBacks,
+                         Rectangle{static_cast<float>(cx + sx), static_cast<float>(cy + sy), static_cast<float>(pw),
+                                   static_cast<float>(ph)},
+                         x + dx, y + dy);
+    };
+    part(0, 0, b, b, 0, 0);
+    part(cw - b, 0, b, b, w - b, 0);
+    part(0, ch - b, b, b, 0, h - b);
+    part(cw - b, ch - b, b, b, w - b, h - b);
+    part(b + ox, 0, mw, b, b, 0);
+    part(b + ox, ch - b, mw, b, b, h - b);
+    part(0, b + oy, b, mh, 0, b);
+    part(cw - b, b + oy, b, mh, w - b, b);
+    part(b + ox, b + oy, mw, mh, b, b);
+}
+
 void buildAtlas() {
+    if (g_atlas.id) UnloadTexture(g_atlas);
     const int atlasW = kAtlasCols * kCellW;
     const int atlasH = ((kSizes * kSprites + kAtlasCols - 1) / kAtlasCols) * kCellH;
-    RenderTexture2D rt = LoadRenderTexture(atlasW, atlasH);
-    BeginTextureMode(rt);
-    ClearBackground(BLANK);
-    for (int size = 0; size < kSizes; ++size)
-        for (int id = 0; id < kSprites; ++id) {
-            const Rectangle r = spriteSrc(size, id);
-            const int x = static_cast<int>(r.x), y = static_cast<int>(r.y), w = g_sw[size], h = g_sh[size];
-            if (id < fc::kCards) drawFaceSprite(id, x, y, w, h);
-            else art::drawBack(id - fc::kCards, x, y, w, h);
-        }
-    EndTextureMode();
-    Image img = LoadImageFromTexture(rt.texture);
-    ImageFlipVertical(&img);
+    Image img = artkit::render(atlasW, atlasH, [] {
+        for (int size = 0; size < kSizes; ++size)
+            for (int id = 0; id < kSprites; ++id) {
+                const Rectangle r = spriteSrc(size, id);
+                const int x = static_cast<int>(r.x), y = static_cast<int>(r.y), w = g_sw[size], h = g_sh[size];
+                if (id < fc::kCards) drawFaceSprite(id, size, x, y, w, h);
+                else if (artkit::has(artkit::CardBacks)) drawBackArt(id - fc::kCards, x, y, w, h);
+                else art::drawBack(id - fc::kCards, x, y, w, h);
+            }
+    });
     g_atlas = LoadTextureFromImage(img);
     SetTextureFilter(g_atlas, TEXTURE_FILTER_POINT);
     UnloadImage(img);
-    UnloadRenderTexture(rt);
 }
 
-void buildCat() {
+Image catImageBuiltin() {
     Image img = GenImageColor(kCatSpriteW * kCatFrameCount, kCatSpriteH, BLANK);
     for (int f = 0; f < kCatFrameCount; ++f)
         for (int y = 0; y < kCatSpriteH; ++y)
@@ -184,9 +235,19 @@ void buildCat() {
                 }
                 ImageDrawPixel(&img, f * kCatSpriteW + x, y, c);
             }
-    g_cat = LoadTextureFromImage(img);
+    return img;
+}
+
+void buildCat() {
+    if (g_cat.id) UnloadTexture(g_cat);
+    if (artkit::has(artkit::Cat)) {
+        g_cat = LoadTextureFromImage(artkit::image(artkit::Cat));
+    } else {
+        Image img = catImageBuiltin();
+        g_cat = LoadTextureFromImage(img);
+        UnloadImage(img);
+    }
     SetTextureFilter(g_cat, TEXTURE_FILTER_POINT);
-    UnloadImage(img);
 }
 
 // ------------------------------------------------------------ baked layers
@@ -203,13 +264,14 @@ float candleLight(float X, float Z) {
     return std::exp(-d2 / (2 * 230.0f * 230.0f));
 }
 
-void bakeTable() {
-    if (g_table.id) UnloadTexture(g_table);
+// The table top as the current layout shows it, tableY down to the bottom.
+Image makeTable() {
     const int top = G.tableY, w = G.w, h = std::max(1, G.h - top);
-    std::vector<Color> pix(static_cast<size_t>(w) * h);
+    Image img = GenImageColor(w, h, BLANK);
+    Color* pix = static_cast<Color*>(img.data);
     // The mat: under the grid, with room on the left for the row labels.
-    const float mx0 = -6 * kPitch - 13 - 40, mx1 = 6 * kPitch + 13 + 14;
-    const float mz0 = G.rowZ[3] - 24, mz1 = G.rowZ[0] + 28;
+    const Rectangle m = matArea();
+    const float mx0 = m.x, mx1 = m.x + m.width, mz0 = m.y, mz1 = m.y + m.height;
     const float mr = 12;
     for (int y = 0; y < h; ++y) {
         const float sy = static_cast<float>(top + y) + 0.5f;
@@ -271,19 +333,29 @@ void bakeTable() {
             pix[static_cast<size_t>(y) * w + x] = c;
         }
     }
-    Image img{pix.data(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    g_table = LoadTextureFromImage(img);
-    SetTextureFilter(g_table, TEXTURE_FILTER_POINT);
+    return img;
 }
 
-void bakeSky() {
-    if (g_sky.id) UnloadTexture(g_sky);
+void bakeTable() {
+    if (g_table.id) UnloadTexture(g_table);
+    g_table = Texture2D{};
+    if (artkit::has(artkit::Table)) return;  // table.png is drawn instead
+    Image img = makeTable();
+    g_table = LoadTextureFromImage(img);
+    SetTextureFilter(g_table, TEXTURE_FILTER_POINT);
+    UnloadImage(img);
+}
+
+// The night outside, as wide as the scene and as tall as the glass.
+Image makeSky() {
     const int w = G.w, h = std::max(1, G.glassBottom);
-    std::vector<Color> pix(static_cast<size_t>(w) * h);
+    Image img = GenImageColor(w, h, BLANK);
+    Color* pix = static_cast<Color*>(img.data);
     const Color ramp[6] = {pal::rgb(0x0E1124), pal::rgb(0x13172E), pal::rgb(0x191E3A), pal::rgb(0x202646),
                            pal::rgb(0x282F53), pal::rgb(0x323862)};
     // Two rows of buildings: far ones faint, near ones darker with lit windows.
-    std::vector<int> farTop(static_cast<size_t>(w)), nearTop(static_cast<size_t>(w));
+    // A column with no building stays sky all the way down.
+    std::vector<int> farTop(static_cast<size_t>(w), h), nearTop(static_cast<size_t>(w), h);
     for (int layer = 0; layer < 2; ++layer) {
         int x = -static_cast<int>(hash2(layer, 1) % 20), id = 0;
         while (x < w) {
@@ -337,10 +409,22 @@ void bakeSky() {
                 p = blend(p, bc, rim ? 0.55f : 0.34f);
             }
     }
-    Image img{pix.data(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    return img;
+}
+
+void bakeSky() {
+    if (g_sky.id) UnloadTexture(g_sky);
+    g_sky = Texture2D{};
+    if (artkit::has(artkit::WindowView)) return;  // window-view.png is drawn instead
+    Image img = makeSky();
     g_sky = LoadTextureFromImage(img);
     SetTextureFilter(g_sky, TEXTURE_FILTER_POINT);
+    UnloadImage(img);
 }
+
+// Where the middle of a 776-wide replacement (the view, the sill, the table)
+// lines up with the middle of the scene: the left edge of what shows.
+int viewLeft() { return (artkit::kViewW - G.w) / 2; }
 
 void bakeFog(int w, int h) {
     if (g_fog.id && g_fogW == w && g_fogH == h) return;
@@ -380,13 +464,37 @@ void bakeFog(int w, int h) {
     SetTextureFilter(g_fog, TEXTURE_FILTER_POINT);
 }
 
+// ------------------------------------------------------------ window frame
+
+const Color kFrameDark = pal::rgb(0x2A1B18), kFrameMid = pal::rgb(0x4A3024), kFrameLight = pal::rgb(0x6E4934);
+
+// An upright bar of the window, from the top of the glass down to gb.
+void drawMullionBuiltin(int m, int gb) {
+    art::rect(m, 0, 6, gb, kFrameMid);
+    art::rect(m, 0, 1, gb, kFrameLight);
+    art::rect(m + 5, 0, 1, gb, kFrameDark);
+    art::rect(m + 6, 0, 1, gb, pal::alpha(pal::ink, 0.35f));
+}
+
+// The bottom rail of the window at gb, then the sill: its top in candlelight
+// and its front in shade, down to where the table starts.
+void drawSillBuiltin(int gb, int w) {
+    art::rect(0, gb, w, 4, kFrameMid);
+    art::rect(0, gb, w, 1, kFrameDark);
+    art::rect(0, gb + 3, w, 1, kFrameLight);
+    const int sy = gb + 4, ty = gb + artkit::kSillH;
+    art::rect(0, sy, w, 7, pal::rgb(0x7A5139));
+    art::rect(0, sy, w, 1, pal::rgb(0x936449));
+    for (int x = 0; x < w; x += 23) art::rect(x + (x / 23 % 3) * 5, sy + 3, 9, 1, pal::rgb(0x6C4632));
+    art::rect(0, sy + 7, w, ty - sy - 7, kFrameMid);
+    art::rect(0, sy + 7, w, 1, pal::rgb(0xA0714F));
+    art::rect(0, ty - 1, w, 1, kFrameDark);
+}
+
 // ------------------------------------------------------------ props
 
-void drawCandle(double t, bool still) {
-    const Vector2 b = project(kCandleX, kCandleZ);
-    const int bx = iround(b.x), by = iround(b.y);
-    // Shadow, brass dish, then the candle.
-    DrawEllipse(bx + 5, by + 1, 11, 3, pal::alpha(pal::ink, 0.35f));
+// The candle in its brass dish, standing on the table at bx, by.
+void drawCandleBuiltin(int bx, int by) {
     DrawEllipse(bx, by - 1, 9, 3, pal::rgb(0x8A5E22));
     DrawEllipse(bx, by - 2, 8, 2, pal::rgb(0xD9A548));
     art::rect(bx - 2, by - 3, 5, 1, pal::rgb(0xF4CF7A));
@@ -400,12 +508,12 @@ void drawCandle(double t, bool still) {
     art::rect(bx - 2, top, 2, 4, pal::rgb(0xFFF8EA));
     art::rect(bx - 2, top + 4, 1, 2, pal::rgb(0xFFF8EA));
     art::rect(bx - 1, top - 2, 1, 2, pal::ink);  // wick
-    // The flame flickers and sways.
-    const float f = still ? 0.5f : 0.5f + 0.5f * static_cast<float>(std::sin(t * 13.0) * std::sin(t * 7.3 + 1.0));
-    const int sway = still ? 0 : iround(static_cast<float>(std::sin(t * 5.1) * 0.6 + std::sin(t * 11.3) * 0.45));
-    const int fh = 6 + (f > 0.7f ? 1 : 0);
-    const int fx = bx - 1 + sway, fy = top - 2 - fh;
-    glow(fx, fy + fh / 2, 30.0f + f * 3.0f, pal::rgb(0xFFB45C), 0.16f + f * 0.04f);
+}
+
+// The flame over the wick of a candle standing at bx, by: fh rows tall,
+// swayed sway pixels to the side. Its foot is just above the wick, at by - 20.
+void drawFlameBuiltin(int bx, int by, int fh, int sway) {
+    const int fx = bx - 1 + sway, fy = by - 19 - fh;
     for (int i = 0; i < fh; ++i) {
         const int wdt = i < 2 ? 1 : (i < fh - 1 ? 3 : 1);
         const Color c = i < 2 ? pal::rgb(0xF5913E) : (i < fh - 2 ? pal::rgb(0xFFD27A) : pal::rgb(0xF5913E));
@@ -413,11 +521,29 @@ void drawCandle(double t, bool still) {
     }
     px(fx, fy + fh - 3, pal::rgb(0xFFF6DC));
 }
+// The four cells of candle-flame.png: short, tall, leaning left, leaning right.
+constexpr int kFlameH[4] = {6, 7, 6, 6}, kFlameSway[4] = {0, 0, -1, 1};
 
-void drawMug(double t, bool still) {
-    const Vector2 b = project(kMugX, kMugZ);
+void drawCandle(double t, bool still) {
+    const Vector2 b = project(kCandleX, kCandleZ);
     const int bx = iround(b.x), by = iround(b.y);
-    DrawEllipse(bx + 4, by, 9, 3, pal::alpha(pal::ink, 0.35f));
+    DrawEllipse(bx + 5, by + 1, 11, 3, pal::alpha(pal::ink, 0.35f));  // shadow
+    if (artkit::has(artkit::Candle)) artkit::drawCell(artkit::Candle, 0, bx - 10, by - 21);
+    else drawCandleBuiltin(bx, by);
+    // The flame flickers and sways.
+    const float f = still ? 0.5f : 0.5f + 0.5f * static_cast<float>(std::sin(t * 13.0) * std::sin(t * 7.3 + 1.0));
+    const int sway = still ? 0 : iround(static_cast<float>(std::sin(t * 5.1) * 0.6 + std::sin(t * 11.3) * 0.45));
+    const int fh = 6 + (f > 0.7f ? 1 : 0);
+    const int fx = bx - 1 + sway, fy = by - 19 - fh;
+    glow(fx, fy + fh / 2, 30.0f + f * 3.0f, pal::rgb(0xFFB45C), 0.16f + f * 0.04f);
+    if (artkit::has(artkit::CandleFlame))
+        artkit::drawCell(artkit::CandleFlame, sway < 0 ? 2 : (sway > 0 ? 3 : (fh > 6 ? 1 : 0)), bx - 4, by - 29);
+    else
+        drawFlameBuiltin(bx, by, fh, sway);
+}
+
+// The mug standing on the table at bx, by (without its steam).
+void drawMugBuiltin(int bx, int by) {
     const int w = 11, h = 11, x = bx - w / 2, y = by - h;
     const Color mug = pal::rgb(0xE7889B), mugDark = pal::rgb(0xC0657A), mugLight = pal::rgb(0xF7B3C0);
     art::rect(x, y + 1, w, h - 1, mug);
@@ -437,13 +563,27 @@ void drawMug(double t, bool still) {
     px(x + 6, y + 5, pal::white);
     art::rect(x + 4, y + 6, 3, 1, pal::white);
     px(x + 5, y + 7, pal::white);
+}
+int g_mugTop = 4;  // the top row of mug.png's picture, where the steam starts
+
+void drawMug(double t, bool still) {
+    const Vector2 b = project(kMugX, kMugZ);
+    const int bx = iround(b.x), by = iround(b.y);
+    DrawEllipse(bx + 4, by, 9, 3, pal::alpha(pal::ink, 0.35f));
+    int steamY = by - 13;
+    if (artkit::has(artkit::Mug)) {
+        artkit::drawCell(artkit::Mug, 0, bx - 7, by - 15);
+        steamY = by - 15 + g_mugTop - 2;
+    } else {
+        drawMugBuiltin(bx, by);
+    }
     // Steam.
     for (int i = 0; i < 2; ++i) {
         const double k = still ? 0.3 + 0.4 * i : std::fmod(t * 0.42 + i * 0.5, 1.0);
         for (int j = 0; j < 3; ++j) {
             const double kk = k + j * 0.06;
-            const int sx = x + 3 + i * 4 + iround(static_cast<float>(std::sin(kk * 7.0 + i * 2.0) * 1.5));
-            const int sy = y - 2 - iround(static_cast<float>(kk * 13.0));
+            const int sx = bx - 2 + i * 4 + iround(static_cast<float>(std::sin(kk * 7.0 + i * 2.0) * 1.5));
+            const int sy = steamY - iround(static_cast<float>(kk * 13.0));
             px(sx, sy, pal::alpha(pal::rgb(0xE8E2F0), static_cast<float>(0.45 * (1.0 - kk))));
         }
     }
@@ -559,6 +699,15 @@ void drawCat(double t, bool still, const Cat& cat) {
 
 // ------------------------------------------------------------ public
 
+namespace {
+bool g_laidOut = false;  // the table and sky are baked for G's size
+
+void forceLayout(int width, int height) {
+    g_laidOut = false;
+    layout(width, height);
+}
+}  // namespace
+
 void load() {
     for (int r = 0; r < kRows; ++r) {
         const float s = std::pow(kQ, static_cast<float>(kRows - 1 - r));
@@ -567,8 +716,21 @@ void load() {
     }
     g_sw[4] = 28;
     g_sh[4] = 32;
+    reloadArt();
+}
+
+void reloadArt() {
     buildAtlas();
     buildCat();
+    // The steam rises from the top of the mug's picture.
+    g_mugTop = 4;
+    if (artkit::has(artkit::Mug)) {
+        const artkit::Spec& sp = artkit::spec(artkit::Mug);
+        for (int y = sp.h - 1; y >= 0; --y)
+            for (int x = 0; x < sp.w; ++x)
+                if (artkit::pixel(artkit::Mug, x, y).a > 0) g_mugTop = y;
+    }
+    g_laidOut = false;  // re-bake the table and sky, or drop them for replacements
 }
 
 void unload() {
@@ -577,10 +739,12 @@ void unload() {
         *t = Texture2D{};
     }
     G = Geo{};
+    g_laidOut = false;
 }
 
 void layout(int width, int height) {
-    if (width == G.w && height == G.h && g_table.id) return;
+    if (width == G.w && height == G.h && g_laidOut) return;
+    g_laidOut = true;
     G.w = width;
     G.h = height;
     G.cx = static_cast<float>(width) / 2.0f;
@@ -650,8 +814,14 @@ Vector2 deckWorld() { return Vector2{G.deckX, G.deckZ}; }
 // ------------------------------------------------------------ window
 
 void drawWindow(double t, bool still) {
-    DrawTexture(g_sky, 0, 0, WHITE);
     const int w = G.w, gh = G.glassBottom;
+    if (artkit::has(artkit::WindowView))
+        artkit::drawPart(artkit::WindowView,
+                         Rectangle{static_cast<float>(viewLeft()), static_cast<float>(artkit::kViewH - gh),
+                                   static_cast<float>(w), static_cast<float>(gh)},
+                         0, 0);
+    else
+        DrawTexture(g_sky, 0, 0, WHITE);
     const double tt = still ? 0.0 : t;
     // Rain: a far layer of short faint streaks and a near layer of longer ones.
     for (int layer = 0; layer < 2; ++layer) {
@@ -708,26 +878,23 @@ void drawFog(ui::Rect r) {
 
 void drawWindowFrame(double t, bool still) {
     const int w = G.w, gb = G.glassBottom;
-    const Color dark = pal::rgb(0x2A1B18), mid = pal::rgb(0x4A3024), light = pal::rgb(0x6E4934);
-    // Mullions.
     for (int m : G.mull) {
-        art::rect(m, 0, 6, gb, mid);
-        art::rect(m, 0, 1, gb, light);
-        art::rect(m + 5, 0, 1, gb, dark);
-        art::rect(m + 6, 0, 1, gb, pal::alpha(pal::ink, 0.35f));
+        if (artkit::has(artkit::WindowMullion))
+            artkit::drawPart(artkit::WindowMullion,
+                             Rectangle{0, static_cast<float>(artkit::kViewH - gb), 7, static_cast<float>(gb)}, m, 0);
+        else
+            drawMullionBuiltin(m, gb);
     }
-    // Bottom rail, then the sill: its top in candlelight and its front in shade.
-    art::rect(0, gb, w, 4, mid);
-    art::rect(0, gb, w, 1, dark);
-    art::rect(0, gb + 3, w, 1, light);
-    art::rect(0, G.sillY, w, 7, pal::rgb(0x7A5139));
-    art::rect(0, G.sillY, w, 1, pal::rgb(0x936449));
-    for (int x = 0; x < w; x += 23) art::rect(x + (x / 23 % 3) * 5, G.sillY + 3, 9, 1, pal::rgb(0x6C4632));
-    art::rect(0, G.sillY + 7, w, G.tableY - G.sillY - 7, pal::rgb(0x4A3024));
-    art::rect(0, G.sillY + 7, w, 1, pal::rgb(0xA0714F));
-    art::rect(0, G.tableY - 1, w, 1, dark);
+    if (artkit::has(artkit::WindowSill))
+        artkit::drawPart(artkit::WindowSill,
+                         Rectangle{static_cast<float>(viewLeft()), 0, static_cast<float>(w),
+                                   static_cast<float>(artkit::kSillH)},
+                         0, gb);
+    else
+        drawSillBuiltin(gb, w);
     // A plant on the sill.
-    art::plant(w - 52, G.sillY - 9);
+    if (artkit::has(artkit::Plant)) artkit::drawCell(artkit::Plant, 0, w - 55, G.sillY - 15);
+    else art::plant(w - 52, G.sillY - 9);
     // Fairy lights strung along the top of the window.
     const int spans = 3;
     const float span = static_cast<float>(w) / spans;
@@ -748,7 +915,15 @@ void drawWindowFrame(double t, bool still) {
     }
 }
 
-void drawTable() { DrawTexture(g_table, 0, G.tableY, WHITE); }
+void drawTable() {
+    if (artkit::has(artkit::Table))
+        artkit::drawPart(artkit::Table,
+                         Rectangle{static_cast<float>(viewLeft()), 0, static_cast<float>(G.w),
+                                   static_cast<float>(artkit::kTableH)},
+                         0, G.tableY);
+    else
+        DrawTexture(g_table, 0, G.tableY, WHITE);
+}
 
 void drawProps(double t, bool still, const Cat& cat) {
     drawMug(t, still);
@@ -978,6 +1153,64 @@ void drawDeck(int count, float riffle, bool riffling) {
         return;
     }
     stack(d.x, thick, 0);
+}
+
+// ------------------------------------------------------------ art kit
+
+Rectangle matArea() {
+    const float x0 = -6 * kPitch - 13 - 40, x1 = 6 * kPitch + 13 + 14;
+    const float z0 = G.rowZ[3] - 24, z1 = G.rowZ[0] + 28;
+    return Rectangle{x0, z0, x1 - x0, z1 - z0};
+}
+
+Vector2 propBase(int which) {
+    switch (which) {
+    case 0: return project(kCandleX, kCandleZ);
+    case 1: return project(kMugX, kMugZ);
+    default: return catBase();
+    }
+}
+
+Image builtinArt(int id) {
+    switch (id) {
+    case artkit::CardBlanks:
+        return artkit::render(150, 34, [] {
+            for (int i = 0; i < kSizes; ++i) drawBlankBuiltin(i * 30, 0, g_sw[i], g_sh[i]);
+        });
+    case artkit::CardRanks:
+        return artkit::render(143, 9, [] {
+            for (int r = 0; r < 13; ++r) font::draw(fc::rankLabel(r), r * 11, 0, WHITE);
+        });
+    case artkit::CardPips:
+        return artkit::render(64, 16, [] {
+            for (int s = 0; s < 4; ++s) font::draw(kSuitGlyph[s], s * 16 + 1, 2, pal::suit(s), font::Big);
+        });
+    case artkit::CardCourt:
+        return artkit::render(21, 6, [] {
+            for (int i = 0; i < 3; ++i) drawCrownBuiltin(i * 7, 0);
+        });
+    case artkit::CardBacks:
+        return artkit::render(252, 32, [] {
+            for (int b = 0; b < kBacks; ++b) art::drawBack(b, b * 28, 0, 28, 32);
+        });
+    case artkit::Cat: return catImageBuiltin();
+    case artkit::Table:
+        forceLayout(artkit::kViewW, Canvas::kMaxH);
+        return makeTable();
+    case artkit::WindowView:
+        forceLayout(artkit::kViewW, Canvas::kMaxH);
+        return makeSky();
+    case artkit::WindowSill: return artkit::render(artkit::kViewW, artkit::kSillH, [] { drawSillBuiltin(0, artkit::kViewW); });
+    case artkit::WindowMullion: return artkit::render(7, artkit::kViewH, [] { drawMullionBuiltin(0, artkit::kViewH); });
+    case artkit::Candle: return artkit::render(20, 24, [] { drawCandleBuiltin(10, 21); });
+    case artkit::CandleFlame:
+        return artkit::render(28, 10, [] {
+            for (int i = 0; i < 4; ++i) drawFlameBuiltin(i * 7 + 4, 29, kFlameH[i], kFlameSway[i]);
+        });
+    case artkit::Mug: return artkit::render(18, 16, [] { drawMugBuiltin(7, 15); });
+    case artkit::Plant: return artkit::render(16, 20, [] { art::plant(3, 6); });
+    default: return Image{};
+    }
 }
 
 }  // namespace scene

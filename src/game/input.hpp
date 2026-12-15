@@ -23,6 +23,7 @@ struct Input {
     bool stickers = false;    // S / gamepad left bumper: open a sticker pack
     bool pause = false;       // Esc / gamepad Start
     bool fullscreen = false;  // F11 / Alt+Enter
+    bool reloadArt = false;   // F5: read the art folder again
     bool tab = false;
     int buyKey = -1;          // keys 1..9, 0 -> 0..9
 

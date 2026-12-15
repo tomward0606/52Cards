@@ -91,7 +91,6 @@ private:
     void drawOdds();
     void drawPanels();  // the notebook of upgrades
     void drawUpgrade(int u, int x, int y, int w);
-    void drawUpgradeIcon(int u, int x, int y);
     void drawRecords(int x, int y, int w, int h);
     void drawStickers();
     void drawCat();

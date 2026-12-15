@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "../core/rules.hpp"
+#include "artkit.hpp"
 #include "font.hpp"
 #include "palette.hpp"
 
@@ -129,7 +130,8 @@ void drawBack(int style, int x, int y, int w, int h) {
 
 void cardBackStyle(int x, int y, int style, float alpha) {
     if (style < 0 || style >= kBackStyleCount) style = 0;
-    DrawTexture(g_backs[style], x, y, pal::alpha(WHITE, alpha));
+    if (artkit::has(artkit::CardBacksSmall)) artkit::drawCell(artkit::CardBacksSmall, style, x, y, pal::alpha(WHITE, alpha));
+    else DrawTexture(g_backs[style], x, y, pal::alpha(WHITE, alpha));
 }
 
 void rect(int x, int y, int w, int h, Color c) {
@@ -151,17 +153,35 @@ void box(int x, int y, int w, int h, Color fill, Color line) {
     rect(x + w - 1, y + 1, 1, h - 2, line);
 }
 
+namespace {
+// The built-in panel paper (without its shadow) and a strip of tape.
+void paperBuiltin(int x, int y, int w, int h) {
+    box(x, y, w, h, pal::paper, pal::ink);
+    rect(x + 1, y + h - 2, w - 2, 1, pal::paperShade);
+}
+void tapeBuiltin(int k, int x, int y) {
+    rect(x, y, 18, 6, pal::alpha(k == 0 ? pal::pink : pal::mint, 0.85f));
+    for (int i = 1; i < 18; i += 4) rect(x + i, y, std::min(2, 18 - i), 6, pal::alpha(pal::white, 0.35f));
+}
+constexpr int kPanelBorder = 8, kButtonBorder = 5;
+}  // namespace
+
 void panel(int x, int y, int w, int h, bool tape) {
     // An index card: soft shadow, cream paper and a strip of washi tape at
     // each top corner.
-    rect(x + 2, y + 3, w, h, pal::alpha(pal::ink, 0.30f));
-    box(x, y, w, h, pal::paper, pal::ink);
-    rect(x + 1, y + h - 2, w - 2, 1, pal::paperShade);
+    if (artkit::has(artkit::Panel)) {
+        // The shadow takes the shape of the paper.
+        artkit::drawNine(artkit::Panel, 0, kPanelBorder, x + 2, y + 3, w, h, pal::alpha(pal::ink, 0.30f), true);
+        artkit::drawNine(artkit::Panel, 0, kPanelBorder, x, y, w, h);
+    } else {
+        rect(x + 2, y + 3, w, h, pal::alpha(pal::ink, 0.30f));
+        paperBuiltin(x, y, w, h);
+    }
     if (tape) {
         for (int k = 0; k < 2; ++k) {
             const int tx = k == 0 ? x + 8 : x + w - 26;
-            rect(tx, y - 3, 18, 6, pal::alpha(k == 0 ? pal::pink : pal::mint, 0.85f));
-            for (int i = 1; i < 18; i += 4) rect(tx + i, y - 3, 2, 6, pal::alpha(pal::white, 0.35f));
+            if (artkit::has(artkit::PanelTape)) artkit::drawCell(artkit::PanelTape, k, tx, y - 3);
+            else tapeBuiltin(k, tx, y - 3);
         }
     }
 }
@@ -173,13 +193,21 @@ void wall(int x, int y, int w, int h) {
     rect(x + 2, y, 1, h, pal::rgb(0x2A1D24));
 }
 
+namespace {
+// One loop of wire: a hole in the page (whose edge is at x) and the wire over it.
+void loopBuiltin(int x, int yy) {
+    rect(x + 4, yy, 3, 3, pal::rgb(0x3A2A36));
+    rect(x - 4, yy + 1, 9, 1, pal::rgb(0xC9C4D6));
+    rect(x - 4, yy + 2, 9, 1, pal::rgb(0x6F6A80));
+    rect(x - 5, yy + 1, 1, 2, pal::rgb(0x4A4658));
+}
+}  // namespace
+
 void spiral(int x, int y, int h) {
     // A hole in the page and a wire loop over its edge, every 9 pixels.
     for (int yy = y + 5; yy < y + h - 6; yy += 9) {
-        rect(x + 4, yy, 3, 3, pal::rgb(0x3A2A36));
-        rect(x - 4, yy + 1, 9, 1, pal::rgb(0xC9C4D6));
-        rect(x - 4, yy + 2, 9, 1, pal::rgb(0x6F6A80));
-        rect(x - 5, yy + 1, 1, 2, pal::rgb(0x4A4658));
+        if (artkit::has(artkit::Spiral)) artkit::drawCell(artkit::Spiral, 0, x - 5, yy);
+        else loopBuiltin(x, yy);
     }
 }
 
@@ -187,7 +215,9 @@ void dottedH(int x, int y, int w, Color c) {
     for (int i = 0; i < w; i += 2) rect(x + i, y, 1, 1, c);
 }
 
-int button(int x, int y, int w, int h, ButtonStyle style, bool hover, bool pressed) {
+namespace {
+// The built-in button face, without the shadow under it.
+void buttonBuiltin(int x, int y, int w, int h, ButtonStyle style, bool hover, bool pressed) {
     Color face, light, dark;
     switch (style) {
     case ButtonStyle::Gold:
@@ -207,13 +237,28 @@ int button(int x, int y, int w, int h, ButtonStyle style, bool hover, bool press
         pressed = false;
         break;
     }
+    box(x, y, w, h, face, pal::ink);
+    rect(x + 1, y + 1, w - 2, 1, light);
+    if (!pressed) rect(x + 1, y + h - 2, w - 2, 1, dark);
+}
+// buttons.png: gold, gold hover, gold pressed, paper, paper hover, paper pressed, disabled.
+int buttonCell(ButtonStyle style, bool hover, bool pressed) {
+    if (style == ButtonStyle::Disabled) return 6;
+    return (style == ButtonStyle::Paper ? 3 : 0) + (pressed ? 2 : (hover ? 1 : 0));
+}
+}  // namespace
+
+int button(int x, int y, int w, int h, ButtonStyle style, bool hover, bool pressed) {
+    if (style == ButtonStyle::Disabled) pressed = false;
     const int off = pressed ? 1 : 0;
     if (!pressed) rect(x + 1, y + h, w - 2, 1, pal::shadow);
-    box(x, y + off, w, h, face, pal::ink);
-    rect(x + 1, y + off + 1, w - 2, 1, light);
-    if (!pressed) rect(x + 1, y + h - 2, w - 2, 1, dark);
+    if (artkit::has(artkit::Buttons))
+        artkit::drawNine(artkit::Buttons, buttonCell(style, hover, pressed), kButtonBorder, x, y + off, w, h);
+    else
+        buttonBuiltin(x, y + off, w, h, style, hover, pressed);
     return off;
 }
+
 
 void pip(int suit, int x, int y, Color c) { font::draw(kSuitGlyph[suit & 3], x, y, c); }
 
@@ -265,6 +310,28 @@ void plant(int x, int y) {
     const Ink inks[] = {{'g', pal::rgb(0x6FAF6A)}, {'G', pal::rgb(0x8FD08A)}, {'k', pal::ink},
                         {'p', pal::rgb(0xD98A62)}, {'P', pal::rgb(0xC0714C)}};
     sprite(kPlant, 14, x, y, inks, 5);
+}
+
+Image builtinArt(int id) {
+    switch (id) {
+    case artkit::CardBacksSmall:
+        return artkit::render(kCardW * kBackStyleCount, kCardH, [] {
+            for (int b = 0; b < kBackStyleCount; ++b) DrawTexture(g_backs[b], b * kCardW, 0, WHITE);
+        });
+    case artkit::Panel: return artkit::render(24, 24, [] { paperBuiltin(0, 0, 24, 24); });
+    case artkit::PanelTape:
+        return artkit::render(36, 6, [] {
+            tapeBuiltin(0, 0, 0);
+            tapeBuiltin(1, 18, 0);
+        });
+    case artkit::Buttons:
+        return artkit::render(112, 16, [] {
+            const ButtonStyle styles[3] = {ButtonStyle::Gold, ButtonStyle::Paper, ButtonStyle::Disabled};
+            for (int i = 0; i < 7; ++i) buttonBuiltin(i * 16, 0, 16, 16, styles[i / 3], i % 3 == 1, i % 3 == 2);
+        });
+    case artkit::Spiral: return artkit::render(12, 9, [] { loopBuiltin(5, 0); });
+    default: return Image{};
+    }
 }
 
 } // namespace art

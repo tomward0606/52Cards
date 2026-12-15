@@ -48,4 +48,13 @@ Color rarityColor(int rarity);
 // Tooltip lines for a sticker: name, rarity, what it does, where it works.
 std::vector<ui::TipLine> stickerLines(int type, bool foil);
 
+// The 16 x 16 badge of an upgrade (fc::Upgrade) and the 18 x 18 badge of a
+// Workshop talent (fc::Talent).
+void upgradeIcon(int u, int x, int y);
+void talentIcon(int t, int x, int y);
+
+// For the art kit (artkit.hpp): the built-in art for a file (an artkit::Id),
+// laid out the way a replacement would be.
+Image builtinArt(int id);
+
 } // namespace widget

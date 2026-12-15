@@ -28,6 +28,7 @@ int keyCode(const std::string& n) {
     if (n == "RIGHT") return KEY_RIGHT;
     if (n == "TAB") return KEY_TAB;
     if (n == "F11") return KEY_F11;
+    if (n == "F5") return KEY_F5;
     if (n.size() == 1 && n[0] >= '1' && n[0] <= '9') return KEY_ONE + (n[0] - '1');
     if (n == "0") return KEY_ZERO;
     return 0;
