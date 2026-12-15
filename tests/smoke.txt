@@ -10,13 +10,13 @@ key ENTER
 wait 5
 expect screen table
 expect deals 0
-# Click SHUFFLE and let the deal finish.
-click 82 59
+# Click SHUFFLE (in front of the cards, beside the deck) and let the deal finish.
+click 102 308
 wait 760
 expect deals 1
-# Buy Quick Hands by clicking its row in the Dealer panel.
+# Buy Quick Hands by clicking its entry in the notebook.
 points 100
-click 530 235
+click 530 278
 wait 5
 expect level speed 1
 # Keys: 9 buys Quick Hands again, 0 buys Tidy Piles, A buys Auto-Deal (which switches it on).
@@ -91,7 +91,8 @@ key ENTER
 wait 3
 expect overlay none
 # Stickers: that deal found five packs. S opens one; keep the first sticker,
-# stick it on slot 11, reload the game, then move it to slot 26.
+# stick it on slot 11 (the 10 of Hearts, back row), reload the game, then
+# move it to slot 26 (the Ace of Diamonds, end of the second row).
 expect waiting 5
 key S
 wait 3
@@ -103,7 +104,7 @@ wait 3
 expect overlay none
 expect held yes
 expect album 1
-click 129 140
+click 331 159
 wait 3
 expect held no
 expect stickers 1
@@ -116,10 +117,10 @@ wait 5
 expect screen table
 expect stickers 1
 expect waiting 4
-click 129 127
+click 321 169
 wait 3
 expect held yes
-click 312 140
+click 391 191
 wait 3
 expect held no
 expect sticker-at 10 none

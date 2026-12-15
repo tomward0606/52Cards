@@ -1,9 +1,8 @@
 # 52 Cards: redesign proposals (for discussion)
 
-Status: **agreed**; being built in the order of §5.6. Built so far: §4
-option A (Tidy Piles), §3 (the odds readout) and §2 F1 (stickers); each
-has an "As built" note. Still to come: the new look (§1A). This doc covers
-four requests:
+Status: **built**, in the order of §5.6: §4 option A (Tidy Piles), §3 (the
+odds readout), §2 F1 (stickers) and the new look (§1, a 2.5D take on
+direction A). Each has an "As built" note. This doc covers four requests:
 
 1. A look of its own: keep the pixel art, the cuteness and the chill music,
    but move away from Balatro.
@@ -89,6 +88,31 @@ an idle one.
 **Next step if you pick a direction:** I'd make 2–3 static mock-up
 screenshots in the engine (table, upgrades, odds) before converting every
 screen.
+
+**As built.** Direction A, taken into 2.5D on request: "the cards flipping
+down onto the table", "at the window with rain falling", and "a cat laying
+upon the table sleeping soundly".
+
+- **The scene.** A wooden table by a window on a rainy night, drawn in
+  perspective. The cards lie on a dark felt mat in four rows of 13, one
+  per suit, Hearts at the back. They are tossed from the deck and flip
+  face up where they land. Rain falls outside in two layers and runs down
+  the glass. A candle and a mug of tea share the table, and a plant sits
+  on the sill. Details are in [DESIGN.md](../DESIGN.md) §4.
+- **The mascot** is a cat, Mochi, asleep at the back of the table. Mochi
+  breathes, and purrs when stroked.
+- **Stationery UI.** Upgrades and records are entries in a spiral notebook
+  rather than index cards in a card file. The odds are written in the mist
+  on the window rather than on a desk calendar, and the title is written
+  there too.
+- **Calmer.** Big numbers have a soft letterpress shadow instead of a heavy
+  outline, and screen shake is off by default.
+- **Sound.** A synthesised rain loop plays under the music, with its own
+  volume setting, and the cat has a purr.
+
+Not built from A: day and night following the real clock, the cat reacting
+to big deals, sticky notes, a wax stamp for sealing, and a new font (the
+custom font is kept, with the softer shadow).
 
 ---
 

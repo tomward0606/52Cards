@@ -1,6 +1,9 @@
 #include "art.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
 
 #include "../core/rules.hpp"
 #include "font.hpp"
@@ -10,16 +13,7 @@ namespace art {
 
 namespace {
 
-
 const char* const kSuitGlyph[4] = {"\xE2\x99\xA5", "\xE2\x99\xA6", "\xE2\x99\xA3", "\xE2\x99\xA0"};  // ♥ ♦ ♣ ♠
-
-void cardBody(int x, int y, Color fill, Color line) {
-    rect(x + 1, y, kCardW - 2, 1, line);
-    rect(x + 1, y + kCardH - 1, kCardW - 2, 1, line);
-    rect(x, y + 1, 1, kCardH - 2, line);
-    rect(x + kCardW - 1, y + 1, 1, kCardH - 2, line);
-    rect(x + 1, y + 1, kCardW - 2, kCardH - 2, fill);
-}
 
 } // namespace
 
@@ -98,6 +92,41 @@ void unload() {
 
 void setCardBack(int style) { g_backStyle = style >= 0 && style < kBackStyleCount ? style : 0; }
 
+int cardBackIndex() { return g_backStyle; }
+int cardBackCount() { return kBackStyleCount; }
+
+void drawBack(int style, int x, int y, int w, int h) {
+    if (style < 0 || style >= kBackStyleCount) style = 0;
+    const BackStyle& st = kBackStyles[style];
+    for (int yy = 0; yy < h; ++yy) {
+        for (int xx = 0; xx < w; ++xx) {
+            const bool corner = (xx == 0 || xx == w - 1) && (yy == 0 || yy == h - 1);
+            if (corner) continue;
+            Color c;
+            if (xx == 0 || yy == 0 || xx == w - 1 || yy == h - 1) c = pal::ink;
+            else if (xx <= 2 || yy <= 2 || xx >= w - 3 || yy >= h - 3) c = pal::cardFace;
+            else c = patternOn(st.pattern, xx, yy) ? st.b : st.a;
+            DrawRectangle(x + xx, y + yy, 1, 1, c);
+        }
+    }
+    // An inner rule, then a diamond in the middle.
+    for (int xx = 3; xx < w - 3; ++xx) {
+        DrawRectangle(x + xx, y + 3, 1, 1, pal::mix(st.a, pal::ink, 0.35f));
+        DrawRectangle(x + xx, y + h - 4, 1, 1, pal::mix(st.a, pal::ink, 0.35f));
+    }
+    for (int yy = 3; yy < h - 3; ++yy) {
+        DrawRectangle(x + 3, y + yy, 1, 1, pal::mix(st.a, pal::ink, 0.35f));
+        DrawRectangle(x + w - 4, y + yy, 1, 1, pal::mix(st.a, pal::ink, 0.35f));
+    }
+    const int cx = x + w / 2, cy = y + h / 2;
+    for (int dy = -4; dy <= 4; ++dy)
+        for (int dx = -4; dx <= 4; ++dx) {
+            const int d = std::abs(dx) + std::abs(dy);
+            if (d == 4) DrawRectangle(cx + dx, cy + dy, 1, 1, pal::ink);
+            else if (d <= 3) DrawRectangle(cx + dx, cy + dy, 1, 1, d == 0 ? pal::goldLight : st.mark);
+        }
+}
+
 void cardBackStyle(int x, int y, int style, float alpha) {
     if (style < 0 || style >= kBackStyleCount) style = 0;
     DrawTexture(g_backs[style], x, y, pal::alpha(WHITE, alpha));
@@ -123,13 +152,34 @@ void box(int x, int y, int w, int h, Color fill, Color line) {
 }
 
 void panel(int x, int y, int w, int h, bool tape) {
-    rect(x + 2, y + 2, w, h, pal::shadow);
+    // An index card: soft shadow, cream paper and a strip of washi tape at
+    // each top corner.
+    rect(x + 2, y + 3, w, h, pal::alpha(pal::ink, 0.30f));
     box(x, y, w, h, pal::paper, pal::ink);
     rect(x + 1, y + h - 2, w - 2, 1, pal::paperShade);
     if (tape) {
-        const Color t = pal::alpha(pal::goldLight, 0.75f);
-        rect(x + 8, y - 3, 16, 6, t);
-        rect(x + w - 24, y - 3, 16, 6, t);
+        for (int k = 0; k < 2; ++k) {
+            const int tx = k == 0 ? x + 8 : x + w - 26;
+            rect(tx, y - 3, 18, 6, pal::alpha(k == 0 ? pal::pink : pal::mint, 0.85f));
+            for (int i = 1; i < 18; i += 4) rect(tx + i, y - 3, 2, 6, pal::alpha(pal::white, 0.35f));
+        }
+    }
+}
+
+void wall(int x, int y, int w, int h) {
+    // The wall beside the window: dark plaster with the window's edge in shadow.
+    rect(x, y, w, h, pal::rgb(0x1F151B));
+    rect(x, y, 2, h, pal::rgb(0x120B10));
+    rect(x + 2, y, 1, h, pal::rgb(0x2A1D24));
+}
+
+void spiral(int x, int y, int h) {
+    // A hole in the page and a wire loop over its edge, every 9 pixels.
+    for (int yy = y + 5; yy < y + h - 6; yy += 9) {
+        rect(x + 4, yy, 3, 3, pal::rgb(0x3A2A36));
+        rect(x - 4, yy + 1, 9, 1, pal::rgb(0xC9C4D6));
+        rect(x - 4, yy + 2, 9, 1, pal::rgb(0x6F6A80));
+        rect(x - 5, yy + 1, 1, 2, pal::rgb(0x4A4658));
     }
 }
 
@@ -165,60 +215,6 @@ int button(int x, int y, int w, int h, ButtonStyle style, bool hover, bool press
     return off;
 }
 
-void cardFace(int x, int y, int card, float alpha) {
-    const int s = fc::suitOf(card), r = fc::rankOf(card);
-    const Color sc = pal::alpha(pal::suit(s), alpha);
-    cardBody(x, y, pal::alpha(pal::cardFace, alpha), pal::alpha(pal::ink, alpha));
-    rect(x + 1, y + kCardH - 2, kCardW - 2, 1, pal::alpha(pal::cardShade, alpha));
-    font::draw(fc::rankLabel(r), x + 2, y + 2, sc, font::Tiny);
-    pip(s, x + 2, y + 8, sc);
-}
-
-void cardBack(int x, int y, float alpha) {
-    DrawTexture(g_backs[g_backStyle], x, y, pal::alpha(WHITE, alpha));
-}
-
-void cardGhost(int x, int y, int card) {
-    const int s = fc::suitOf(card), r = fc::rankOf(card);
-    const Color line = pal::alpha(pal::ink, 0.22f);
-    rect(x + 1, y, kCardW - 2, 1, line);
-    rect(x + 1, y + kCardH - 1, kCardW - 2, 1, line);
-    rect(x, y + 1, 1, kCardH - 2, line);
-    rect(x + kCardW - 1, y + 1, 1, kCardH - 2, line);
-    rect(x + 1, y + 1, kCardW - 2, kCardH - 2, pal::alpha(pal::cardFace, 0.30f));
-    const Color sc = pal::alpha(pal::suit(s), 0.42f);
-    font::draw(fc::rankLabel(r), x + 2, y + 2, sc, font::Tiny);
-    pip(s, x + 2, y + 8, sc);
-}
-
-void cardNarrow(int x, int y, int w, bool faceUp) {
-    w = std::clamp(w | 1, 1, kCardW);
-    const int left = x + (kCardW - w) / 2;
-    if (w <= 2) {
-        rect(left, y, w, kCardH, pal::ink);
-        return;
-    }
-    const Color fill = faceUp ? pal::cardFace : kBackStyles[g_backStyle].a;
-    rect(left + 1, y, w - 2, 1, pal::ink);
-    rect(left + 1, y + kCardH - 1, w - 2, 1, pal::ink);
-    rect(left, y + 1, 1, kCardH - 2, pal::ink);
-    rect(left + w - 1, y + 1, 1, kCardH - 2, pal::ink);
-    rect(left + 1, y + 1, w - 2, kCardH - 2, fill);
-    if (!faceUp && w >= 5) {
-        rect(left + 1, y + 1, w - 2, 1, pal::cardFace);
-        rect(left + 1, y + kCardH - 2, w - 2, 1, pal::cardFace);
-        for (int yy = y + 3; yy < y + kCardH - 3; yy += 3) rect(left + 2, yy, w - 4, 1, kBackStyles[g_backStyle].b);
-    }
-    if (faceUp) rect(left + 1, y + kCardH - 2, w - 2, 1, pal::cardShade);
-}
-
-void cardGlow(int x, int y, Color c) {
-    rect(x, y - 1, kCardW, 1, c);
-    rect(x, y + kCardH, kCardW, 1, c);
-    rect(x - 1, y, 1, kCardH, c);
-    rect(x + kCardW, y, 1, kCardH, c);
-}
-
 void pip(int suit, int x, int y, Color c) { font::draw(kSuitGlyph[suit & 3], x, y, c); }
 
 void star(int x, int y) {
@@ -226,24 +222,49 @@ void star(int x, int y) {
     font::draw("\xE2\x98\x85", x, y, pal::gold);
 }
 
-void hollowSquare(int x, int y, Color c) { frame(x, y, 5, 5, c); }
+namespace {
 
-void tablecloth(int x, int y, int w, int h) {
-    rect(x, y, w, h, pal::table);
-    // A quiet woven pattern: small diamonds on a 16 px grid, offset per row.
-    for (int gy = 6, row = 0; gy < h - 2; gy += 12, ++row) {
-        for (int gx = (row % 2) * 8 + 4; gx < w - 2; gx += 16) {
-            rect(x + gx, y + gy - 1, 1, 1, pal::tableLight);
-            rect(x + gx - 1, y + gy, 3, 1, pal::tableLight);
-            rect(x + gx, y + gy + 1, 1, 1, pal::tableLight);
+// Draws a sprite given as rows of characters, one colour per character.
+struct Ink {
+    char key;
+    Color c;
+};
+void sprite(const char* const* rows, int n, int x, int y, const Ink* inks, int nInks, bool flip = false) {
+    for (int r = 0; r < n; ++r) {
+        const int len = static_cast<int>(std::char_traits<char>::length(rows[r]));
+        for (int c = 0; c < len; ++c) {
+            const char ch = rows[r][c];
+            for (int i = 0; i < nInks; ++i)
+                if (inks[i].key == ch) {
+                    rect(flip ? x + len - 1 - c : x + c, y + r, 1, 1, inks[i].c);
+                    break;
+                }
         }
     }
 }
 
-void skyband(int x, int y, int w, int h, Color base, Color dots) {
-    rect(x, y, w, h, base);
-    for (int gy = 4, row = 0; gy < h; gy += 8, ++row)
-        for (int gx = (row % 2) * 6 + 3; gx < w; gx += 12) rect(x + gx, y + gy, 1, 1, dots);
+} // namespace
+
+void plant(int x, int y) {
+    static const char* const kPlant[] = {
+        "....g......",
+        "...ggg..g..",
+        ".g.gGg.gg..",
+        "gGg.g.gGg..",
+        ".gGggggG...",
+        "..gGgGg.g..",
+        "g..ggg.gGg.",
+        ".gg.g.gg...",
+        "...kkkkk...",
+        "..kpppppk..",
+        "..kPPPPPk..",
+        "...kpppk...",
+        "...kpppk...",
+        "....kkk....",
+    };
+    const Ink inks[] = {{'g', pal::rgb(0x6FAF6A)}, {'G', pal::rgb(0x8FD08A)}, {'k', pal::ink},
+                        {'p', pal::rgb(0xD98A62)}, {'P', pal::rgb(0xC0714C)}};
+    sprite(kPlant, 14, x, y, inks, 5);
 }
 
 } // namespace art

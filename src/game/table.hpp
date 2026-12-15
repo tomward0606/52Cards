@@ -1,5 +1,6 @@
-// The main screen: the row of 52 slots, the deck, the shuffle button, the
-// upgrade panels and everything that celebrates a good deal.
+// The main screen: a table by a rainy window, with the 52 slots laid out in
+// four rows, the deck, the shuffle button, the odds written in the mist on
+// the glass, a notebook of upgrades and everything that celebrates a good deal.
 #pragma once
 #include <array>
 #include <string>
@@ -45,15 +46,13 @@ private:
     };
     struct Layout {
         int W = 640, H = 360;
-        int barH = 32;
-        int tableTop = 32, tableBottom = 194;
-        int rowX = 4, rowY = 130;
-        int deckX = 10, deckY = 54;
+        int sceneW = 456;           // the table by the window
+        int sideX = 456, sideW = 184;  // the notebook down the right
+        int frontY = 288;           // the strip in front of the cards
         ui::Rect shuffle, autoSw, pack, menu;
-        int sumX = 150, sumY = 44;
-        int oddsRight = 636;
-        int panelY = 202, panelH = 152, panelW = 204;
-        int panelX[3] = {8, 218, 428};
+        ui::Rect fog;               // misted glass, where the odds are written
+        ui::Rect page;              // the notebook's page
+        int sumX = 162, sumY = 294, sumW = 286;  // the last deal and the hint
     };
 
     void computeLayout();
@@ -74,22 +73,21 @@ private:
     void wiggleType(int type);          // the stickers of a type do a little hop
     void previewAt(int slot);           // odds if the held sticker went on this slot
 
-    int slotX(int p) const;
-    Vector2 deckTop() const;
+    ui::Rect slotHit(int p) const;  // a slot's card plus the bar under it
 
-    void drawTopBar();
-    void drawTable();
-    void drawRow();
+    void drawTopBar();  // the top of the notebook: points, rate, deals, menu
+    void drawRow();     // the four rows of cards
     void drawDeck();
     void drawFlyers();
     void drawControls();
     void drawSummary();
     void drawOdds();
-    void drawPanels();
+    void drawPanels();  // the notebook of upgrades
     void drawUpgrade(int u, int x, int y, int w);
     void drawUpgradeIcon(int u, int x, int y);
     void drawRecords(int x, int y, int w, int h);
     void drawStickers();
+    void drawCat();
     void drawPackButton();
     void drawPlacing();
     void upgradeTip(int u);
@@ -112,6 +110,13 @@ private:
     bool wantDeal_ = false, forcePerfect_ = false;
     bool firstSuitShown_ = false;  // the "first full suit" banner has played
     int bestBefore_ = 0;
+
+    // The scene's clock (the rain keeps falling behind menus), and the
+    // hearts after the cat has been stroked.
+    double sceneT_ = 0;
+    float petted_ = 0;
+    int factW_ = 256;  // widest a comparison line may be, in the mist
+    int factRows_ = 3;  // and how many lines it may take
 
     double odds_ = 0, oddsLogShown_ = -68;
     fc::DealOdds dealOdds_{};  // per-card chances with this deck's stickers

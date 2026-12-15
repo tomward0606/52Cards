@@ -1,0 +1,79 @@
+// The 2.5D scene both screens sit in: a table by a rainy window at night,
+// seen from the chair. A candle, a mug of tea and a sleeping cat share the
+// table with the cards.
+//
+// The table is drawn in perspective: a point on it is given in table units
+// as X (left to right, 0 in the middle) and Z (depth, 0 at the nearest row of
+// cards, growing towards the window), plus a height above it. The cards lie
+// in a 4 x 13 grid, Hearts on the far row and Spades on the near one. Cards
+// at rest are drawn from sprites made at each row's size, so their pixels
+// stay crisp; cards in the air are scaled freely.
+#pragma once
+#include "dealer.hpp"
+#include "raylib.h"
+#include "ui.hpp"
+
+namespace scene {
+
+constexpr int kSidebarW = 184;  // the notebook down the right-hand side
+constexpr int kRows = 4, kCols = 13;
+constexpr int kSizes = 5;       // sprite sizes: the four rows, far to near, then one for the deck
+
+void load();    // after font::load(): builds the card sprites
+void unload();
+
+// Lays the scene out in the left `width` pixels of a canvas `height` tall.
+// Cheap when nothing changed; re-bakes the table and sky when it did.
+void layout(int width, int height);
+
+int width();
+int height();
+int tableY();       // where the table meets the wall, under the sill
+int sillY();        // top of the window sill
+int glassBottom();  // bottom of the window glass
+int frontY();       // top of the strip in front of the cards, for the controls
+ui::Rect centrePane();  // the middle pane of the window
+ui::Rect mistRect();    // the misted patch on it, where things are written
+
+float scaleAt(float z);
+Vector2 project(float x, float z, float height = 0);
+int rowOf(int pos);
+Vector2 slotWorld(int pos);  // X, Z of a slot's centre
+ui::Rect slotRect(int pos);  // a card at rest on its slot
+int spriteW(int size);
+int spriteH(int size);
+ui::Rect deckRect();         // the top card of a full deck
+Vector2 deckWorld();
+
+// The window: sky, city and rain behind the glass, then (after anything
+// written on the glass) the frame, the sill and the fairy lights.
+void drawWindow(double t, bool still);
+void drawFog(ui::Rect r);  // a patch of misted glass to write on
+void drawWindowFrame(double t, bool still);
+void drawTable();
+// Candle, mug and cat. `petted` counts down after a stroke (hearts float up).
+void drawProps(double t, bool still, float petted);
+ui::Rect catRect();
+
+// Cards. A pose is where a card is and how it is turned: its centre on
+// screen, its size, how far it has turned over (0 face down, 1 face up; the
+// card is edge-on at 0.5) and how high it is off the table.
+struct Pose {
+    float x = 0, y = 0;      // centre on screen
+    float w = 0, h = 0;      // size flat on the table at this depth
+    float lift = 0;          // height above the table, in table units
+    float turn = 1;          // 0 face down .. 1 face up
+    float rot = 0;           // spin in degrees
+    float groundX = 0, groundY = 0;  // the point under the card (for its shadow)
+};
+Pose restPose(int pos);
+Pose flipPose(int pos, float k);                     // turning face up on its slot, k 0..1
+Pose flightPose(const Dealer::Flyer& f, int deckCount);  // between the deck and a slot
+void drawPose(int card, const Pose& p, float alpha = 1.0f);
+// A card lying still: crisp sprite, a soft shadow and its edge.
+void drawRest(int card, bool faceUp, int pos, int dy = 0, Color tint = WHITE);
+void drawGhost(int pos);  // the faint card that marks an empty slot
+// The deck: `count` cards stacked, split and riffled while `riffle` runs 0..1.
+void drawDeck(int count, float riffle, bool riffling);
+
+}  // namespace scene

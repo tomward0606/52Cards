@@ -12,6 +12,7 @@
 #include "input.hpp"
 #include "palette.hpp"
 #include "rlgl.h"
+#include "scene.hpp"
 #include "widgets.hpp"
 
 namespace {
@@ -20,20 +21,25 @@ constexpr int kIdShuffle = 100;
 constexpr int kIdAuto = 101;
 constexpr int kIdMenu = 102;
 constexpr int kIdFact = 103;
-constexpr int kFactW = 330;      // widest a comparison line may be
-constexpr float kFactSeconds = 24;
 constexpr int kIdPack = 104;
 constexpr int kIdThrow = 105;
 constexpr int kIdPutBack = 106;
+constexpr int kIdDeck = 107;
+constexpr int kIdCat = 108;
 constexpr int kIdUpgrade = 110;  // + upgrade index
 constexpr int kIdSlot = 200;     // + slot, while placing a sticker
-constexpr int kIdSticker = 300;  // + slot, a sticker on the row
+constexpr int kIdSticker = 300;  // + slot, a sticker on the table
 
 constexpr float kPi = 3.14159265f;
-constexpr int kPitch = 12;       // slot spacing
-constexpr int kSectionGap = 3;   // extra space between suit sections
-constexpr int kRowW = fc::kCards * kPitch - 1 + (fc::kSuits - 1) * kSectionGap;
-constexpr int kEntryH = 32;      // one upgrade in a panel
+constexpr float kFactSeconds = 24;
+constexpr int kBand = 12;           // the notebook's ruled lines
+constexpr int kEntryH = 2 * kBand;  // one upgrade in the notebook
+
+// Writing in the mist: where a finger wipes the glass, the night shows through.
+constexpr Color kWiped = pal::rgb(0x141830);
+// The notebook: blue rules, a pink margin and a spiral binding.
+constexpr Color kRule = pal::rgb(0xD3DCEB);
+constexpr Color kMarginLine = pal::rgb(0xF0B3BE);
 
 const char* const kSuitGlyph[4] = {"\xE2\x99\xA5", "\xE2\x99\xA6", "\xE2\x99\xA3", "\xE2\x99\xA0"};
 const char* const kStar = "\xE2\x98\x85";
@@ -44,7 +50,7 @@ const char* const kDot = " \xC2\xB7 ";
 Color upgradeColor(int u) {
     if (fc::isSuitUpgrade(u)) return pal::suit(u);
     if (fc::isRankUpgrade(u)) return pal::goldDark;
-    if (u == fc::kSpeed) return pal::skyDeep;
+    if (u == fc::kSpeed) return pal::speed;
     if (u == fc::kSort) return pal::goldDark;
     return pal::clubs;
 }
@@ -63,8 +69,14 @@ std::string fixed1(double v) {
 
 std::string pct(double p) { return fc::percentText(p); }
 
-float easeOut(float t) { return 1 - (1 - t) * (1 - t); }
-float easeInOut(float t) { return t < 0.5f ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t); }
+// The little sideways shake of a refused click, in pixels.
+int wobble(float t) { return t > 0 ? static_cast<int>(std::lround(std::sin(t * 30.0f) * 2 * t)) : 0; }
+
+// A sticker sits on the near left corner of its slot.
+ui::Rect stickerSpot(int slot) {
+    const ui::Rect r = scene::slotRect(slot);
+    return ui::Rect{r.x - 3, r.y + r.h - 7, 9, 9};
+}
 
 } // namespace
 
@@ -105,13 +117,13 @@ void TableScreen::enter() {
 }
 
 void TableScreen::nextFact() {
-    // Try a few: a line has to fit in two rows under the odds.
+    // Try a few: a line has to fit in the mist under the odds.
     for (int tries = 0; tries < 8; ++tries) {
         fact_ = facts_.next(odds_, cycleSeconds());
-        factLines_ = font::wrap(fact_.text, kFactW);
-        if (factLines_.size() <= 2) break;
+        factLines_ = font::wrap(fact_.text, factW_);
+        if (static_cast<int>(factLines_.size()) <= factRows_) break;
     }
-    if (factLines_.size() > 2) factLines_.resize(2);
+    if (static_cast<int>(factLines_.size()) > factRows_) factLines_.resize(static_cast<size_t>(factRows_));
     fc::markFactSeen(app_.game.meta, fact_.factId);
     factOdds_ = odds_;
     factTimer_ = kFactSeconds;
@@ -125,7 +137,7 @@ void TableScreen::celebrateSeal(int seals) {
     enter();
     oddsLogShown_ = oddsBefore;  // the odds readout slides back to 1 in 8.07x10^67
     audio::play(audio::SuitDone);
-    fx_.confetti(L.W, 90, fxRng_);
+    fx_.confetti(L.sceneW, 90, fxRng_);
     fx_.kick(2.0f);
     fx_.showBanner("DECK SEALED", "+" + std::to_string(seals) + " Seals. A fresh deck awaits.", pal::gold, 3.0f);
 }
@@ -176,25 +188,36 @@ double TableScreen::cycleSeconds() const {
 void TableScreen::computeLayout() {
     L.W = app_.canvas.w;
     L.H = app_.canvas.h;
-    L.tableTop = L.barH;
-    L.tableBottom = L.H - 166;
-    const int ty = L.tableTop;
-    L.rowX = (L.W - kRowW) / 2;
-    L.rowY = L.tableBottom - 64;
-    L.deckX = L.rowX + 6;
-    L.deckY = ty + 22;
-    L.shuffle = {L.rowX + 26, ty + 14, 104, 26};
-    L.autoSw = {L.rowX + 26, ty + 46, 104, 15};
-    L.pack = {L.rowX + 26, ty + 64, 104, 15};
-    L.menu = {L.W - 24, 7, 18, 18};
-    L.sumX = L.rowX + 146;
-    L.sumY = ty + 12;
-    L.oddsRight = L.rowX + kRowW;
-    L.panelY = L.tableBottom + 8;
-    L.panelH = L.H - L.panelY - 6;
-    L.panelW = (L.W - 28) / 3;
-    const int x0 = (L.W - (3 * L.panelW + 12)) / 2;
-    for (int i = 0; i < 3; ++i) L.panelX[i] = x0 + i * (L.panelW + 6);
+    L.sideW = scene::kSidebarW;
+    L.sceneW = L.W - L.sideW;
+    L.sideX = L.sceneW;
+    scene::layout(L.sceneW, L.H);
+    L.frontY = scene::frontY();
+
+    // In front of the cards: the deck, the buttons beside it, then the
+    // last deal's score and a hint.
+    const ui::Rect deck = scene::deckRect();
+    const int bx = deck.x + deck.w + 12;
+    L.shuffle = {bx, L.frontY + 8, 100, 24};
+    L.autoSw = {bx, L.frontY + 36, 100, 14};
+    L.pack = {bx, L.frontY + 54, 100, 14};
+    L.sumX = bx + 112;
+    L.sumY = L.frontY + 6;
+    L.sumW = L.sceneW - 8 - L.sumX;
+
+    // The notebook's page, and the menu button in its top corner.
+    L.page = {L.sideX + 8, 4, L.sideW - 12, L.H - 8};
+    L.menu = {L.page.x + L.page.w - 21, L.page.y + 4, 17, 17};
+
+    L.fog = scene::mistRect();
+    const int w = L.fog.w - 16;
+    const int rows = std::clamp((L.fog.h - 49) / 9, 1, 3);
+    if (w != factW_ || rows != factRows_) {
+        factW_ = w;
+        factRows_ = rows;
+        factLines_ = font::wrap(fact_.text, factW_);
+        if (static_cast<int>(factLines_.size()) > factRows_) factLines_.resize(static_cast<size_t>(factRows_));
+    }
 }
 
 void TableScreen::handleKeys() {
@@ -233,6 +256,8 @@ void TableScreen::handleKeys() {
 }
 
 void TableScreen::update(float dt) {
+    sceneT_ += dt;  // the rain and the cat carry on behind menus
+    petted_ = std::max(0.0f, petted_ - dt);
     if (app_.overlay != Overlay::None) return;  // menus pause the game
     fc::GameState& g = app_.game;
     g.stats.playSeconds += dt;
@@ -335,8 +360,8 @@ void TableScreen::tryBuy(int u) {
     if (odds_ > before * 1.05 && before > 0) {
         const double factor = odds_ / before;
         std::string text = factor >= 1000 ? kTimes + fc::shortNumber(factor) : kTimes + fixed1(factor);
-        fx_.pop(static_cast<float>(L.oddsRight - 40), static_cast<float>(L.sumY + 8), text + " odds", pal::goldLight,
-                pal::ink, font::Body, 1.4f, 10);
+        fx_.pop(static_cast<float>(L.fog.x + L.fog.w - 40), static_cast<float>(L.fog.y + 30), text + " odds",
+                pal::goldLight, pal::ink, font::Body, 1.4f, 10);
     }
     if (u == fc::kAuto) {
         g.autoDeal = true;
@@ -366,8 +391,10 @@ void TableScreen::onLaunch(int) {
 
 void TableScreen::onLand(int pos) {
     audio::play(audio::Land, 0.35f, fxRng_.range(0.9f, 1.1f));
-    if (dealer_.timing().interval >= 0.03)
-        fx_.dust(static_cast<float>(slotX(pos) + art::kCardW / 2), static_cast<float>(L.rowY + art::kCardH), fxRng_);
+    if (dealer_.timing().interval >= 0.03) {
+        const ui::Rect r = scene::slotRect(pos);
+        fx_.dust(static_cast<float>(r.cx()), static_cast<float>(r.y + r.h), fxRng_);
+    }
 }
 
 void TableScreen::onReveal(int pos) {
@@ -379,8 +406,9 @@ void TableScreen::onReveal(int pos) {
     rateBuckets_[rateIndex_] += gain;
     if (gain > 0) gainBump_ = 1.0f;
 
-    const float x = static_cast<float>(slotX(pos) + art::kCardW / 2);
-    const float y = static_cast<float>(L.rowY - 2);
+    const ui::Rect sr = scene::slotRect(pos);
+    const float x = static_cast<float>(sr.cx());
+    const float y = static_cast<float>(sr.y - 2);
     // At high speed one number per card turns into a smear, so fast deals
     // show one total per run of stars instead.
     const double interval = dealer_.timing().interval;
@@ -400,8 +428,9 @@ void TableScreen::onReveal(int pos) {
             if (runEnds && r.combo >= 3) {
                 double total = 0;
                 for (int q = pos - r.combo + 1; q <= pos; ++q) total += deal_.cards[q].points;
-                const int first = pos - r.combo + 1;
-                const float mid = static_cast<float>(slotX(first) + slotX(pos) + art::kCardW) * 0.5f;
+                // Over the middle of the run, or of its part on this row.
+                const int first = std::max(pos - r.combo + 1, scene::rowOf(pos) * fc::kRanks);
+                const float mid = static_cast<float>(scene::slotRect(first).cx() + sr.cx()) * 0.5f;
                 fx_.pop(mid, y - 2, "+" + fc::wholeNumber(total), pal::gold, pal::ink,
                         font::Body, 1.1f, 12);
             }
@@ -447,7 +476,10 @@ void TableScreen::onReveal(int pos) {
         if (pos > 0 && r.match == fc::kExact && deal_.cards[pos - 1].match == fc::kExact &&
             fc::effectiveSticker(g, fc::stickerAt(g, pos - 1)) == fc::kPair) {
             wiggle_[pos - 1] = 1;
-            fx_.pop(x - kPitch / 2.0f, y - 10, kTimes + std::string("3"), pal::goldLight, pal::ink, font::Body, 1.0f, 12);
+            const float px = scene::rowOf(pos - 1) == scene::rowOf(pos)
+                                 ? static_cast<float>(scene::slotRect(pos - 1).cx() + sr.cx()) * 0.5f
+                                 : x;
+            fx_.pop(px, y - 10, kTimes + std::string("3"), pal::goldLight, pal::ink, font::Body, 1.0f, 12);
         }
         if (fc::rankOf(pos) == 5 && r.points > 0) wiggleType(fc::kLuckySevens);
         const int dealt = deal_.at[pos];
@@ -457,13 +489,15 @@ void TableScreen::onReveal(int pos) {
 
     if (r.completesSuit) {
         const int s = fc::suitOf(pos);
-        const int sx = slotX(s * fc::kRanks);
-        const float cx = static_cast<float>(sx + (fc::kRanks * kPitch) / 2);
+        const ui::Rect mid = scene::slotRect(s * fc::kRanks + 6);
+        const float cx = static_cast<float>(mid.cx());
         dealer_.bounce(s * fc::kRanks, (s + 1) * fc::kRanks, 0.025f);
-        for (int i = 0; i < 4; ++i)
-            fx_.sparkle(static_cast<float>(sx + i * 50), static_cast<float>(L.rowY + 8), 8, pal::suitLight(s), fxRng_, 60);
+        for (int i = 0; i < 4; ++i) {
+            const ui::Rect c = scene::slotRect(s * fc::kRanks + 1 + i * 3 + (i > 1 ? 1 : 0));
+            fx_.sparkle(static_cast<float>(c.cx()), static_cast<float>(c.cy()), 8, pal::suitLight(s), fxRng_, 60);
+        }
         // The very first full suit gets the big announcement; after that a
-        // bonus number over the section is enough.
+        // bonus number over the row is enough.
         if (g.stats.suitsCompleted == 0 && !firstSuitShown_) {
             firstSuitShown_ = true;
             audio::play(audio::SuitDone);
@@ -473,7 +507,7 @@ void TableScreen::onReveal(int pos) {
             fx_.kick(2.0f);
         } else {
             audio::play(audio::SuitDone, 0.55f);
-            fx_.pop(cx, static_cast<float>(L.rowY - 12),
+            fx_.pop(cx, static_cast<float>(mid.y - 12),
                     std::string(kSuitGlyph[s]) + " +" + fc::wholeNumber(r.bonus), pal::goldLight,
                     pal::ink, font::Big, 1.2f, 10);
         }
@@ -485,7 +519,8 @@ void TableScreen::onFinish() {
     fc::recordDealStats(g, deal_);
 
     // Deal-wide sticker bonuses, paid now that every card is known.
-    float by = static_cast<float>(L.sumY + 52);
+    // They float up at the right of the last deal's score.
+    float by = static_cast<float>(L.sumY + 4);
     for (const fc::DealBonus& b : deal_.bonuses) {
         fc::creditBonus(g, b.points);
         liveGain_ += b.points;
@@ -504,8 +539,8 @@ void TableScreen::onFinish() {
         what = std::string(fc::stickerName(type)) + (b.kind == fc::kBonusPiggy ? "" : std::string(" ") + kTimes + f);
         wiggleType(type);
         const std::string text = what + "  +" + fc::shortNumber(b.points);
-        fx_.pop(static_cast<float>(L.sumX + font::width(text) / 2), by, text, pal::goldLight, pal::ink, font::Body,
-                2.2f, 6);
+        fx_.pop(static_cast<float>(L.sumX + L.sumW - font::width(text) / 2 - 2), by, text, pal::goldLight, pal::ink,
+                font::Body, 2.2f, 6);
         by += 10;
         audio::play(audio::Exact, 0.6f, 1.3f);
     }
@@ -518,9 +553,10 @@ void TableScreen::onFinish() {
     if (!fc::afterDeal(g, packRng_).empty()) {
         for (int slot : glassSlots)
             if (fc::stickerAt(g, slot) < 0) {
-                const float gx = static_cast<float>(slotX(slot) + art::kCardW / 2);
-                fx_.sparkle(gx, static_cast<float>(L.rowY - 3), 10, pal::white, fxRng_, 50);
-                fx_.pop(gx, static_cast<float>(L.rowY - 12), "Glass broke!", pal::white, pal::ink, font::Body, 1.6f, 10);
+                const ui::Rect gr = scene::slotRect(slot);
+                fx_.sparkle(static_cast<float>(gr.cx()), static_cast<float>(gr.cy()), 10, pal::white, fxRng_, 50);
+                fx_.pop(static_cast<float>(gr.cx()), static_cast<float>(gr.y - 6), "Glass broke!", pal::white, pal::ink,
+                        font::Body, 1.6f, 10);
             }
         audio::play(audio::Denied, 0.8f, 1.4f);
         refresh();
@@ -539,7 +575,7 @@ void TableScreen::onFinish() {
             }
         const std::string text = n == 1 ? std::string("Sticker pack found: ") + kWhy[which]
                                         : "+" + std::to_string(n) + " sticker packs found!";
-        fx_.pop(static_cast<float>(L.pack.x + font::width(text) / 2), static_cast<float>(L.pack.y + L.pack.h + 6), text,
+        fx_.pop(static_cast<float>(L.pack.x + font::width(text) / 2), static_cast<float>(L.pack.y - 4), text,
                 pal::goldLight, pal::ink, font::Body, 2.6f, 4);
         fx_.sparkle(static_cast<float>(L.pack.cx()), static_cast<float>(L.pack.cy()), 12, pal::goldLight, fxRng_, 50);
         audio::play(audio::Buy, 0.9f, 1.25f);
@@ -555,7 +591,7 @@ void TableScreen::onFinish() {
     }
     if (deal_.perfect) {
         audio::play(audio::Perfect);
-        fx_.confetti(L.W, 180, fxRng_);
+        fx_.confetti(L.sceneW, 180, fxRng_);
         fx_.kick(3.0f);
         fx_.showBanner("PERFECT DECK!", "Every card in its place", pal::gold, 3.5f);
         dealer_.bounce(0, fc::kCards, 0.018f);
@@ -567,11 +603,9 @@ void TableScreen::onFinish() {
 
 // ---------------------------------------------------------------- geometry
 
-int TableScreen::slotX(int p) const { return L.rowX + p * kPitch + (p / fc::kRanks) * kSectionGap; }
-
-Vector2 TableScreen::deckTop() const {
-    const int layers = std::max(1, std::min(5, (dealer_.inDeck() + 11) / 12));
-    return Vector2{static_cast<float>(L.deckX - (layers - 1)), static_cast<float>(L.deckY - (layers - 1))};
+ui::Rect TableScreen::slotHit(int p) const {
+    const ui::Rect r = scene::slotRect(p);
+    return ui::Rect{r.x - 2, r.y - 2, r.w + 4, r.h + 6};
 }
 
 // ---------------------------------------------------------------- frame
@@ -588,229 +622,165 @@ void TableScreen::frame(float dt) {
     ui::setLayer(0);
     ui::setDefaultFocus(kIdShuffle);
 
-    // Background below the table.
-    art::skyband(0, L.tableBottom, L.W, L.H - L.tableBottom, pal::sky, pal::skyLight);
+    // The room: the window with the odds written in its mist, then the table
+    // and what lives on it.
+    const bool still = app_.settings.reducedMotion;
+    scene::drawWindow(sceneT_, still);
+    drawOdds();
+    scene::drawWindowFrame(sceneT_, still);
+    scene::drawTable();
+    scene::drawProps(sceneT_, still, petted_);
+    drawCat();
 
     const Vector2 shake = fx_.shakeOffset(fxRng_);
     rlPushMatrix();
     rlTranslatef(shake.x, shake.y, 0);
-    drawTable();
+    drawRow();
+    drawDeck();
+    drawFlyers();
     fx_.draw();
     rlPopMatrix();
 
-    drawPanels();
-    drawTopBar();
-    fx_.drawBanner(L.W / 2, L.rowY - 26);
-}
-
-void TableScreen::drawTable() {
-    const int th = L.tableBottom - L.tableTop;
-    art::tablecloth(0, L.tableTop, L.W, th);
-    art::rect(0, L.tableBottom - 2, L.W, 2, pal::tableEdge);
-    art::rect(0, L.tableBottom, L.W, 2, pal::alpha(pal::ink, 0.18f));
-
-    drawRow();
-    drawDeck();
-    drawFlyers();  // under the buttons and text, which sit "above" the table
     drawControls();
     drawPackButton();
-    drawSummary();
-    drawOdds();
-
-    // The hint line above the row (while placing a sticker, its strip instead).
-    const bool placing = fc::heldSticker(app_.game) >= 0;
-    const std::string h = placing ? std::string() : hint();
-    if (placing) drawPlacing();
-    if (!h.empty()) {
-        const int cx = L.rowX + kRowW / 2;
-        const std::string full = "\xC2\xBB " + h;
-        const int w = font::width(full);
-        const int x = cx - w / 2, y = L.rowY - 17;
-        font::draw("\xC2\xBB", x + 1, y + 1, pal::alpha(pal::ink, 0.25f));
-        font::draw("\xC2\xBB", x, y, pal::gold);
-        const int tx = x + font::width("\xC2\xBB ") + 1;
-        font::draw(h, tx + 1, y + 1, pal::alpha(pal::ink, 0.25f));
-        font::draw(h, tx, y, pal::onSky);
-    }
-
-    // Legend along the bottom of the table.
-    const int ly = L.tableBottom - 12;
-    const std::vector<widget::Run> legend = {
-        {std::string(kStar) + " ", pal::gold},
-        {"exact place      ", pal::onSky},
-        {std::string(kSuitGlyph[0]) + kSuitGlyph[1] + kSuitGlyph[2] + kSuitGlyph[3] + " ", pal::onSky},
-        {"right suit      ", pal::onSky},
-        {"\xE2\x96\xA1 ", pal::onSky},
-        {"right rank      ", pal::onSky},
-        {"\xE2\x96\xAC ", pal::onSky},
-        {"lock chance", pal::onSky},
-    };
-    const int lw = widget::runsWidth(legend);
-    widget::drawRuns(legend, L.rowX + kRowW / 2 - lw / 2, ly);
+    drawSummary();  // or, with a sticker in hand, the strip for placing it
+    drawPanels();
+    drawTopBar();
+    const int bannerY = (scene::slotRect(fc::kRanks + 6).cy() + scene::slotRect(2 * fc::kRanks + 6).cy()) / 2;
+    fx_.drawBanner(L.sceneW / 2, bannerY);
 }
+
+// ---------------------------------------------------------------- the table
 
 void TableScreen::drawRow() {
     const fc::GameState& g = app_.game;
-    const float flip = static_cast<float>(dealer_.timing().flip);
+    const float flip = std::max(0.001f, static_cast<float>(dealer_.timing().flip));
+    const bool still = app_.settings.reducedMotion;
 
-    // Suit trays: a faint tint behind each section.
+    // Each row is one suit, in order. A tag on its left counts this deal's
+    // exact cards in it.
     for (int s = 0; s < fc::kSuits; ++s) {
-        const int x = slotX(s * fc::kRanks) - 2;
-        const int w = fc::kRanks * kPitch - 1 + 4;
-        art::rect(x, L.rowY - 3, w, 37, pal::mix(pal::table, pal::suit(s), 0.14f));
-        art::rect(x, L.rowY - 3, w, 1, pal::mix(pal::table, pal::suit(s), 0.30f));
-        art::rect(x, L.rowY + 33, w, 1, pal::mix(pal::table, pal::white, 0.25f));
+        const ui::Rect first = scene::slotRect(s * fc::kRanks);
+        const int n = shown_ ? liveSection_[s] : 0;
+        const bool done = n == fc::kRanks;
+        const std::string num = std::to_string(n);
+        const int w = 13 + font::width(num), h = 11;
+        const int x = first.x - 5 - w, y = first.cy() - h / 2;
+        art::rect(x + 1, y + 1, w, h, pal::alpha(pal::ink, 0.4f));
+        art::box(x, y, w, h, done ? pal::goldLight : pal::paper, pal::ink);
+        art::pip(s, x + 3, y + 2, pal::suit(s));
+        font::draw(num, x + 11, y + 2, done ? pal::ink : pal::ink2);
+        ui::tipArea(ui::Rect{x, y, w, h}, {{std::string(kSuitGlyph[s]) + " " + fc::suitName(s), pal::suit(s)},
+                                           {"This row is the " + std::string(fc::suitName(s)) + ", from 2 up to Ace.", pal::ink2},
+                                           {std::to_string(n) + " of 13 in their exact place this deal.", pal::muted}});
     }
 
     int hovered = -1;
     for (int p = 0; p < fc::kCards; ++p) {
         const Dealer::Slot& s = dealer_.slot(p);
-        const int x = slotX(p);
-        int y = L.rowY;
-        if (s.bounce >= 0 && s.bounce <= 0.35f && !app_.settings.reducedMotion)
-            y -= static_cast<int>(std::lround(std::sin(kPi * s.bounce / 0.35f) * 4));
+        const ui::Rect r = scene::slotRect(p);
+        int dy = 0;
+        if (s.bounce >= 0 && s.bounce <= 0.35f && !still)
+            dy = -static_cast<int>(std::lround(std::sin(kPi * s.bounce / 0.35f) * 4));
+        if (s.state == Dealer::SlotState::Up) scene::drawRest(s.card, true, p, dy);
+        else if (s.state != Dealer::SlotState::Flipping) scene::drawGhost(p);
 
-        switch (s.state) {
-        case Dealer::SlotState::Empty:
-        case Dealer::SlotState::Incoming: art::cardGhost(x, L.rowY, p); break;
-        case Dealer::SlotState::Flipping: {
-            const float k = std::clamp(s.t / std::max(flip, 0.001f), 0.0f, 1.0f);
-            const float c = std::cos(k * kPi);
-            const int w = static_cast<int>(std::lround(std::fabs(c) * art::kCardW));
-            const bool faceUp = k >= 0.5f;
-            if (w >= art::kCardW) {
-                if (faceUp) art::cardFace(x, y, s.card);
-                else art::cardBack(x, y);
-            } else {
-                art::cardNarrow(x, y, std::max(1, w), faceUp);
-            }
-            break;
-        }
-        case Dealer::SlotState::Up: art::cardFace(x, y, s.card); break;
-        }
-
-        // Reveal glow, then a steady gold ring on exact cards.
-        if (s.revealed && shown_) {
+        // How it scored: a gold ring and a star for the exact place, a
+        // fainter ring for the right suit or rank.
+        if (s.revealed && shown_ && s.state == Dealer::SlotState::Up) {
             const fc::Match m = deal_.cards[p].match;
+            const int y = r.y + dy;
             if (m == fc::kExact) {
-                art::cardGlow(x, y, pal::alpha(pal::gold, 0.6f + 0.4f * s.flash));
-            } else if (s.flash > 0) {
-                const Color c = m == fc::kSuitMatch ? pal::suitLight(fc::suitOf(p))
-                                                    : (m == fc::kRankMatch ? pal::white : pal::tableLight);
-                art::cardGlow(x, y, pal::alpha(c, s.flash));
+                art::frame(r.x - 1, y - 1, r.w + 2, r.h + 2, pal::alpha(pal::gold, 0.8f + 0.2f * s.flash));
+                if (s.flash > 0) art::frame(r.x - 2, y - 2, r.w + 4, r.h + 4, pal::alpha(pal::goldLight, s.flash));
+                art::star(r.x + r.w - 4, y - 3);
+            } else if (m == fc::kSuitMatch || m == fc::kRankMatch) {
+                const Color c = m == fc::kSuitMatch ? pal::suitLight(fc::suitOf(p)) : pal::white;
+                art::frame(r.x - 1, y - 1, r.w + 2, r.h + 2, pal::alpha(c, 0.3f + 0.7f * s.flash));
             }
-            // Marker under the card.
-            const int my = L.rowY + 20;
-            if (m == fc::kExact) art::star(x + 2, my);
-            else if (m == fc::kSuitMatch) art::pip(fc::suitOf(p), x + 2, my, pal::suit(fc::suitOf(p)));
-            else if (m == fc::kRankMatch) art::hollowSquare(x + 3, my + 1, pal::ink2);
         }
 
         // Lock meter: how likely this card is to snap into place.
         const double lock = dealOdds_.lock[p];
-        const int fill = static_cast<int>(std::lround(lock * art::kCardW));
-        const int by = L.rowY + 29;
-        art::rect(x, by, art::kCardW, 2, pal::alpha(pal::ink, 0.16f));
-        Color bar = pal::suit(fc::suitOf(p));
+        const int fill = static_cast<int>(std::lround(lock * r.w));
+        const int by = r.y + r.h + 2;
+        art::rect(r.x, by, r.w, 2, pal::alpha(pal::ink, 0.5f));
+        Color bar = pal::suitLight(fc::suitOf(p));
         if (shimmer_[p] > 0) bar = pal::mix(bar, pal::white, shimmer_[p]);
-        art::rect(x, by, fill, 2, bar);
+        art::rect(r.x, by, fill, 2, bar);
         if (previewSlot_ >= 0 && fc::heldSticker(g) >= 0) {
             // Where the sticker in hand would go: what it changes.
             const double after = previewOdds_.lock[p];
-            const int fillAfter = static_cast<int>(std::lround(after * art::kCardW));
-            if (after > lock + 1e-9) art::rect(x + fill, by, std::max(1, fillAfter - fill), 2, pal::rgb(0x7FF2A8));
-            else if (after < lock - 1e-9) art::rect(x + fillAfter, by, std::max(1, fill - fillAfter), 2, pal::hearts);
+            const int fillAfter = static_cast<int>(std::lround(after * r.w));
+            if (after > lock + 1e-9) art::rect(r.x + fill, by, std::max(1, fillAfter - fill), 2, pal::rgb(0x7FF2A8));
+            else if (after < lock - 1e-9) art::rect(r.x + fillAfter, by, std::max(1, fill - fillAfter), 2, pal::hearts);
         }
-        if (shimmer_[p] > 0.5f) art::rect(x, by - 1, art::kCardW, 1, pal::alpha(pal::white, (shimmer_[p] - 0.5f) * 2));
+        if (shimmer_[p] > 0.5f) art::rect(r.x, by - 1, r.w, 1, pal::alpha(pal::white, (shimmer_[p] - 0.5f) * 2));
 
-        if (ui::mouseOver(ui::Rect{x - 1, L.rowY - 2, kPitch, 36})) hovered = p;
+        if (ui::mouseOver(slotHit(p))) hovered = p;
+    }
+
+    // Cards turning over rise above their neighbours.
+    for (int p = 0; p < fc::kCards; ++p) {
+        const Dealer::Slot& s = dealer_.slot(p);
+        if (s.state == Dealer::SlotState::Flipping) scene::drawPose(s.card, scene::flipPose(p, s.t / flip));
     }
 
     const int overSticker = [&] {
         for (const fc::PlacedSticker& st : g.stickers)
-            if (st.slot >= 0 && ui::mouseOver(ui::Rect{slotX(st.slot), L.rowY - 7, art::kCardW, 9})) return st.slot;
+            if (st.slot >= 0 && ui::mouseOver(stickerSpot(st.slot))) return st.slot;
         return -1;
     }();
     if (overSticker >= 0) hovered = -1;  // the sticker shows its own tooltip
     drawStickers();
 
     if (hovered >= 0) {
-        const int x = slotX(hovered);
-        art::frame(x - 2, L.rowY - 2, art::kCardW + 4, art::kCardH + 4, pal::alpha(pal::white, 0.9f));
+        const ui::Rect r = scene::slotRect(hovered);
+        art::frame(r.x - 2, r.y - 2, r.w + 4, r.h + 4, pal::alpha(pal::white, 0.9f));
         slotTip(hovered);
-    }
-
-    // Section labels: a paper tag per suit with this deal's exact count.
-    for (int s = 0; s < fc::kSuits; ++s) {
-        const int cx = slotX(s * fc::kRanks) + (fc::kRanks * kPitch - 1) / 2;
-        const int n = shown_ ? liveSection_[s] : 0;
-        const bool done = n == fc::kRanks;
-        const std::string label = std::string(fc::suitName(s)) + "  " + std::to_string(n) + "/13";
-        const int w = font::width(label) + 16;
-        const int x = cx - w / 2, y = L.rowY + 37;
-        art::rect(x + 1, y + 1, w, 11, pal::alpha(pal::ink, 0.25f));
-        art::box(x, y, w, 11, done ? pal::goldLight : pal::paper, pal::ink);
-        art::pip(s, x + 3, y + 2, pal::suit(s));
-        font::draw(label, x + 13, y + 2, done ? pal::ink : pal::ink2);
     }
 }
 
 void TableScreen::drawDeck() {
     const int n = dealer_.inDeck();
-    art::box(L.deckX - 5, L.deckY - 9, art::kCardW + 10, art::kCardH + 14, pal::tableDark, pal::tableEdge);
-    if (n <= 0) {
-        // Every card is out: a dotted outline marks where the deck sits.
-        for (int i = 0; i < art::kCardW; i += 2) {
-            art::rect(L.deckX + i, L.deckY, 1, 1, pal::tableEdge);
-            art::rect(L.deckX + i, L.deckY + art::kCardH - 1, 1, 1, pal::tableEdge);
-        }
-        for (int i = 0; i < art::kCardH; i += 2) {
-            art::rect(L.deckX, L.deckY + i, 1, 1, pal::tableEdge);
-            art::rect(L.deckX + art::kCardW - 1, L.deckY + i, 1, 1, pal::tableEdge);
-        }
-        font::drawCentered("0", L.deckX + art::kCardW / 2, L.deckY + art::kCardH + 8, pal::onSkyMuted, font::Tiny);
-        return;
+    const bool busy = dealer_.busy();
+    const bool riffling = dealer_.phase() == Dealer::Phase::Riffle && !app_.settings.reducedMotion;
+    scene::drawDeck(n, dealer_.phaseProgress(), riffling);
+    const ui::Rect d = scene::deckRect();
+    font::drawCentered(std::to_string(n), d.cx(), d.y + d.h + 4, n > 0 ? pal::onSky : pal::onSkyMuted);
+
+    // The deck deals too, when clicked.
+    const ui::State st = ui::item(kIdDeck, ui::Rect{d.x - 2, d.y - 8, d.w + 4, d.h + 10}, true, false);
+    if (st.clicked) {
+        if (!busy) wantDeal_ = true;
+        else audio::play(audio::Denied, 0.6f);
     }
-    const int layers = std::max(1, std::min(5, (n + 11) / 12));
-    if (dealer_.phase() == Dealer::Phase::Riffle && !app_.settings.reducedMotion) {
-        // The riffle: the deck splits in two, the halves bow apart and
-        // interleave back together.
-        const float k = dealer_.phaseProgress();
-        const int split = static_cast<int>(std::lround(std::sin(k * kPi) * 7));
-        for (int i = 0; i < 3; ++i) {
-            const int lift = (k > 0.5f && (i % 2 == 0)) ? 1 : 0;
-            art::cardBack(L.deckX - split - i, L.deckY - i - lift);
-            art::cardBack(L.deckX + split - i, L.deckY - i - (1 - lift));
-        }
-    } else {
-        for (int i = 0; i < layers; ++i) art::cardBack(L.deckX - i, L.deckY - i);
+    if (st.hover && !busy && n > 0) {
+        const int th = std::clamp((n + 7) / 8, 1, 7);
+        art::frame(d.x - 1, d.y - th - 1, d.w + 2, d.h + 2, pal::alpha(pal::goldLight, 0.9f));
     }
-    font::drawCentered(std::to_string(n), L.deckX + art::kCardW / 2, L.deckY + art::kCardH + 8, pal::onSky,
-                       font::Tiny);
+    ui::tip(kIdDeck, {{"The deck", pal::ink},
+                      {n > 0 ? std::to_string(n) + " cards. Click to shuffle and deal." : "Every card is on the table.",
+                       pal::ink2}});
 }
 
 void TableScreen::drawFlyers() {
-    // Cards drop out of the deck and glide along the table into their slot:
-    // a curve that starts heading down and ends heading sideways. Height is
-    // shown by a drop shadow that grows as the card rises.
-    const Vector2 deck = deckTop();
-    for (const Dealer::Flyer& f : dealer_.flyers()) {
-        const float k = std::clamp(f.t / std::max(f.dur, 0.001f), 0.0f, 1.0f);
-        Vector2 a = deck;
-        Vector2 b{static_cast<float>(slotX(f.pos)), static_cast<float>(L.rowY)};
-        if (f.gather) std::swap(a, b);
-        const float e = f.gather ? easeInOut(k) : easeOut(k);
-        const Vector2 c = f.gather ? Vector2{b.x, a.y} : Vector2{a.x, b.y};
-        const float u = 1 - e;
-        const float x = u * u * a.x + 2 * u * e * c.x + e * e * b.x;
-        const float y = u * u * a.y + 2 * u * e * c.y + e * e * b.y;
-        const int lift = static_cast<int>(std::lround(std::sin(k * kPi) * 4));
-        const int ix = static_cast<int>(std::lround(x)), iy = static_cast<int>(std::lround(y)) - lift;
-        const Color sh = pal::alpha(pal::ink, 0.22f);
-        art::rect(ix + 1 + lift, iy + 2 + lift, art::kCardW - 2, art::kCardH, sh);
-        art::rect(ix + lift, iy + 3 + lift, art::kCardW, art::kCardH - 2, sh);
-        art::cardBack(ix, iy);
+    // Cards tossed from the deck spin a little and float down onto their
+    // slots; when the table is cleared they turn over and are swept home.
+    const int n = dealer_.inDeck();
+    for (const Dealer::Flyer& f : dealer_.flyers()) scene::drawPose(f.card, scene::flightPose(f, n));
+}
+
+void TableScreen::drawCat() {
+    // Mochi sleeps through everything, but likes a stroke.
+    const ui::State st = ui::item(kIdCat, scene::catRect(), true, false);
+    if (st.clicked) {
+        if (petted_ <= 0.5f) audio::play(audio::Purr, 0.9f);
+        petted_ = 2.0f;
     }
+    ui::tip(kIdCat, {{"Mochi", pal::ink},
+                     {petted_ > 0 ? "Purring, still fast asleep." : "Fast asleep. The rain makes cats sleepy.",
+                      pal::ink2}});
 }
 
 void TableScreen::drawControls() {
@@ -829,9 +799,9 @@ void TableScreen::drawControls() {
     if (busy) {
         const float p = dealer_.dealProgress();
         art::rect(r.x + 2, r.y + r.h - 5, static_cast<int>((r.w - 4) * p), 2, pal::gold);
-        font::drawCentered("DEALING", r.cx(), r.y + 6, pal::disabledText, font::Big);
+        font::drawCentered("DEALING", r.cx(), r.y + 5, pal::disabledText, font::Big);
     } else {
-        font::drawCentered("SHUFFLE", r.cx(), r.y + 6 + off, pal::ink, font::Big);
+        font::drawCentered("SHUFFLE", r.cx(), r.y + 5 + off, pal::ink, font::Big);
         if (g.autoDeal && autoTimer_ >= 0) {
             const float pause =
                 static_cast<float>(fc::dealTiming(g.lv[fc::kSpeed]).autoPause * fc::stickerPauseFactor(g));
@@ -853,7 +823,7 @@ void TableScreen::drawControls() {
     const ui::Rect& a = L.autoSw;
     if (g.lv[fc::kAuto] == 0) {
         if (fc::blockedByRule(g, fc::kAuto)) {
-            font::drawCentered("No Auto-Deal", a.cx(), a.y + 4, pal::onSkyMuted);
+            font::drawCentered("No Auto-Deal", a.cx(), a.y + 3, pal::onSkyMuted);
             ui::tipArea(a, {{"Auto-Deal", pal::ink},
                             {std::string("House Rule ") + fc::ruleName(g.meta.rule) + ": " + fc::ruleText(g.meta.rule),
                              pal::hearts}});
@@ -864,16 +834,13 @@ void TableScreen::drawControls() {
         const bool afford = g.points >= cost;
         const ui::State bs = ui::item(kIdUpgrade + fc::kAuto, a);
         if (bs.clicked) tryBuy(fc::kAuto);
-        const int shakeX =
-            denied_[fc::kAuto] > 0
-                ? static_cast<int>(std::lround(std::sin(denied_[fc::kAuto] * 30.0f) * 2 * denied_[fc::kAuto]))
-                : 0;
+        const int shakeX = wobble(denied_[fc::kAuto]);
         const int boff = art::button(a.x + shakeX, a.y, a.w, a.h, afford ? art::ButtonStyle::Gold : art::ButtonStyle::Disabled,
                                      bs.hover || bs.focused, bs.down);
         if (!afford && cost > 0)
             art::rect(a.x + shakeX + 2, a.y + a.h - 3, static_cast<int>((a.w - 4) * std::clamp(g.points / cost, 0.0, 1.0)),
                       1, pal::goldDark);
-        font::drawCentered("Auto-Deal " + fc::shortNumber(cost), a.cx() + shakeX, a.y + 4 + boff,
+        font::drawCentered("Auto-Deal " + fc::shortNumber(cost), a.cx() + shakeX, a.y + 3 + boff,
                            afford ? pal::ink : pal::disabledText);
         if (flash_[fc::kAuto] > 0) art::rect(a.x, a.y, a.w, a.h, pal::alpha(pal::goldLight, flash_[fc::kAuto]));
         if (bs.focused) widget::focusRing(a);
@@ -883,12 +850,11 @@ void TableScreen::drawControls() {
     const ui::State as = ui::item(kIdAuto, a);
     if (as.clicked) setAuto(!g.autoDeal);
     art::box(a.x, a.y, a.w, a.h, as.hover || as.focused ? pal::paperHover : pal::paper, pal::ink);
-    const int tx = a.x + 5, tyy = a.y + 3;
-    art::box(tx, tyy, 19, 9, g.autoDeal ? pal::clubs : pal::disabled, pal::ink);
-    art::rect(g.autoDeal ? tx + 11 : tx + 2, tyy + 2, 6, 5, pal::white);
-    // Short label: "AUTO-DEAL: OFF" does not fit the 104 px switch.
-    const int labelMid = (tx + 24 + a.x + a.w - 4) / 2;
-    font::drawCentered(g.autoDeal ? "AUTO: ON" : "AUTO: OFF", labelMid, a.y + 4, g.autoDeal ? pal::ink : pal::muted);
+    const int tx = a.x + 4, tyy = a.y + 2;
+    art::box(tx, tyy, 19, a.h - 4, g.autoDeal ? pal::clubs : pal::disabled, pal::ink);
+    art::rect(g.autoDeal ? tx + 11 : tx + 2, tyy + 2, 6, a.h - 8, pal::white);
+    const int labelMid = (tx + 23 + a.x + a.w - 4) / 2;
+    font::drawCentered(g.autoDeal ? "AUTO: ON" : "AUTO: OFF", labelMid, a.y + 3, g.autoDeal ? pal::ink : pal::muted);
     if (as.focused) widget::focusRing(a);
     ui::tip(kIdAuto, {{g.autoDeal ? "Auto-Deal is on" : "Auto-Deal is off", pal::ink},
                       {"Deals again by itself after every deal.", pal::ink2},
@@ -896,6 +862,10 @@ void TableScreen::drawControls() {
 }
 
 void TableScreen::drawSummary() {
+    if (fc::heldSticker(app_.game) >= 0) {
+        drawPlacing();
+        return;
+    }
     const int x = L.sumX, y = L.sumY;
     const bool busy = dealer_.busy();
     const char* label = shown_ ? (busy ? "THIS DEAL" : "LAST DEAL")
@@ -904,8 +874,8 @@ void TableScreen::drawSummary() {
 
     const std::string gain = "+" + fc::wholeNumber(liveGain_);
     const int bump = gainBump_ > 0.5f ? 1 : 0;
-    font::drawOutline(gain, x, y + 11 - bump, pal::gold, pal::ink, font::Big);
-    font::draw("pts", x + font::width(gain, font::Big) + 4, y + 18 - bump, pal::onSky);
+    font::drawOutline(gain, x, y + 9 - bump, pal::gold, pal::ink, font::Big);
+    font::draw("pts", x + font::width(gain, font::Big) + 4, y + 16 - bump, pal::onSky);
 
     const std::vector<widget::Run> counts = {
         {std::string(kStar) + " ", pal::gold},
@@ -918,8 +888,8 @@ void TableScreen::drawSummary() {
         {"best run ", pal::onSky},
         {kTimes + std::to_string(liveBestRun_), liveBestRun_ >= 5 ? pal::goldLight : pal::onSky},
     };
-    widget::drawRuns(counts, x, y + 31);
-    ui::tipArea(ui::Rect{x, y, 260, 40},
+    widget::drawRuns(counts, x, y + 28);
+    ui::tipArea(ui::Rect{x, y, L.sumW, 37},
                 {{"Scoring", pal::ink},
                  {std::string(kStar) + " Exact place: " + fc::wholeNumber(fc::balance().exactPoints) +
                       " points, times its place in an unbroken run (the 5th star in a row scores 50).",
@@ -929,34 +899,43 @@ void TableScreen::drawSummary() {
                   pal::ink2},
                  {"A whole suit exact in one deal: +" + fc::wholeNumber(fc::balance().suitBonus),
                   pal::ink2}});
+
+    // A hint, two lines at most.
+    const std::string h = hint();
+    if (h.empty()) return;
+    std::vector<std::string> lines = font::wrap(h, L.sumW - 10);
+    if (lines.size() > 2) lines.resize(2);
+    const int hy = y + 41;
+    font::draw("\xC2\xBB", x, hy, pal::gold);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const int ly = hy + static_cast<int>(i) * 9;
+        font::draw(lines[i], x + 9, ly + 1, pal::alpha(pal::ink, 0.5f));
+        font::draw(lines[i], x + 8, ly, pal::onSky);
+    }
 }
 
 void TableScreen::drawOdds() {
-    const int right = L.oddsRight, y = L.sumY;
-    font::drawRight("PERFECT DEAL ODDS", right, y, pal::onSkyMuted);
+    // The odds are written with a finger in the mist on the middle pane.
+    const ui::Rect& f = L.fog;
+    scene::drawFog(f);
+    const fc::GameState& g = app_.game;
+    const int cx = f.cx();
+    const int y0 = f.y + 6;  // clear of the mist's thin edge
+    auto wiped = [](float a) { return pal::alpha(kWiped, a); };
+
+    font::drawCentered("PERFECT DEAL ODDS", cx, y0, wiped(0.62f));
     // "1 in 80.7" big, then the scale word ("unvigintillion") small beside it.
     const double shownP = std::pow(10.0, oddsLogShown_);
     const fc::OddsWords ow = fc::oddsWords(shownP);
     const int sw = ow.scale.empty() ? 0 : font::width(ow.scale) + 4;
     const int vw = font::width(ow.number, font::Big);
-    font::drawOutline(ow.number, right - sw - vw, y + 11, pal::goldLight, pal::ink, font::Big);
-    if (!ow.scale.empty()) font::drawRight(ow.scale, right, y + 18, pal::goldLight);
-
-    // Progress from 1 in 52! (empty) to certainty (full), on a log scale.
-    const int bw = 168, bx = right - bw, by = y + 31;
-    art::box(bx, by, bw, 6, pal::ink2, pal::ink);
-    const double minLog = std::log10(fc::uniformPerfectProbability());
-    const double k = std::clamp(1.0 - oddsLogShown_ / minLog, 0.0, 1.0);
-    const int fw = static_cast<int>((bw - 2) * k);
-    art::rect(bx + 1, by + 1, fw, 4, pal::gold);
-    art::rect(bx + 1, by + 1, fw, 1, pal::goldLight);
-    for (int i = 1; i < 7; ++i) art::rect(bx + (bw * i) / 7, by + 1, 1, 4, pal::alpha(pal::ink, 0.35f));
-
+    const int nx = cx - (vw + sw) / 2;
+    font::draw(ow.number, nx, y0 + 9, wiped(0.9f), font::Big);
+    if (!ow.scale.empty()) font::draw(ow.scale, nx + vw + 4, y0 + 16, wiped(0.85f));
     const double wait = cycleSeconds() / std::max(odds_, 1e-300);
-    font::drawRight("Expected wait: " + fc::waitWords(wait), right, y + 41, pal::onSkyMuted);
+    font::drawCentered("Expected wait: " + fc::waitWords(wait), cx, y0 + 27, wiped(0.72f));
 
     // The full number, written out, for the curious.
-    const fc::GameState& g = app_.game;
     const bool atStart = odds_ == fc::uniformPerfectProbability();
     const std::string digits = atStart ? fc::factorial52Digits() : fc::fullDigits(1.0 / std::max(odds_, 1e-300));
     std::vector<ui::TipLine> tip = {{"Chance the next deal is perfect", pal::ink}, {fc::oddsWords(odds_).joined(), pal::goldDark}};
@@ -984,23 +963,18 @@ void TableScreen::drawOdds() {
                        fc::waitWords(wait) + ".",
                    pal::ink2});
     if (g.stats.perfectDecks > 0) tip.push_back({"Perfect decks so far: " + fc::withCommas(g.stats.perfectDecks), pal::goldDark});
-    ui::tipArea(ui::Rect{right - 180, y, 180, 50}, tip);
+    ui::tipArea(ui::Rect{f.x, f.y, f.w, 40}, tip);
 
-    // The comparison: fades in, and changes on a click. While a sticker is
-    // being placed its strip sits here instead.
-    if (fc::heldSticker(g) >= 0) return;
-    const int lh = 9, fy = y + 53;
-    const int fwMax = [&] {
-        int m = 0;
-        for (const std::string& l : factLines_) m = std::max(m, font::width(l));
-        return m;
-    }();
-    const ui::Rect fr{right - fwMax - 2, fy - 1, fwMax + 4, lh * static_cast<int>(factLines_.size()) + 1};
+    // The comparison underneath: written in as it changes, and changed on a click.
+    const int lh = 9, fy = y0 + 38;
+    int fwMax = 0;
+    for (const std::string& l : factLines_) fwMax = std::max(fwMax, font::width(l));
+    const ui::Rect fr{cx - fwMax / 2 - 2, fy - 1, fwMax + 4, lh * static_cast<int>(factLines_.size()) + 1};
     const ui::State fs = ui::item(kIdFact, fr);
     const float a = std::clamp(factAge_ * 2.5f, 0.0f, 1.0f);
     for (size_t i = 0; i < factLines_.size(); ++i)
-        font::drawRight(factLines_[i], right, fy + static_cast<int>(i) * lh,
-                        pal::alpha(fs.hover ? pal::white : pal::onSky, a));
+        font::drawCentered(factLines_[i], cx, fy + static_cast<int>(i) * lh, wiped((fs.hover ? 0.95f : 0.75f) * a));
+    if (fs.focused) widget::focusRing(fr);
     if (fs.clicked) {
         audio::play(audio::Click, 0.6f);
         nextFact();
@@ -1013,37 +987,32 @@ void TableScreen::drawOdds() {
     ui::tip(kIdFact, ft);
 }
 
+// ---------------------------------------------------------------- the notebook
+
 void TableScreen::drawTopBar() {
+    // The top of the notebook's page: points, the rate they come in at, the
+    // deal count and the menu.
     const fc::GameState& g = app_.game;
-    art::skyband(0, 0, L.W, L.barH, pal::skyDeep, pal::mix(pal::skyDeep, pal::sky, 0.4f));
-    art::rect(0, L.barH - 2, L.W, 2, pal::mix(pal::skyDeep, pal::ink, 0.35f));
+    const ui::Rect& pg = L.page;
+    const int x = pg.x + 20, y = pg.y;
 
-    // Logo
-    font::drawOutline("52", 8, 8, pal::gold, pal::ink, font::Big);
-    const int cx = 8 + font::width("52", font::Big) + 6;
-    font::drawOutline("CARDS", cx, 8, pal::paper, pal::ink, font::Big);
-
-    // Points and the recent rate.
-    const int px = cx + font::width("CARDS", font::Big) + 22;
     const std::string pts = fc::shortNumber(std::floor(g.points));
-    font::drawOutline(pts, px, 8, pal::gold, pal::ink, font::Big);
-    int ex = px + font::width(pts, font::Big) + 4;
-    font::draw("pts", ex, 15, pal::onSky);
-    ex += font::width("pts") + 8;
-    if (rate_ > 0.05) font::draw("+" + fc::shortNumber(std::round(rate_)) + "/s", ex, 15, pal::onSkyMuted);
-    ui::tipArea(ui::Rect{px, 4, ex + 40 - px, 24},
-                {{"Points: " + fc::wholeNumber(g.points), pal::ink},
-                 {"Spend them on upgrades below.", pal::ink2},
-                 {"", pal::ink},
-                 {"Earned in total: " + fc::wholeNumber(g.stats.earned), pal::muted},
-                 {"Last 20 seconds: " + fc::shortNumber(std::round(rate_)) + " per second", pal::muted}});
-
-    // Deal counter and play time.
-    const int rx = L.menu.x - 8;
+    const int pw = font::width(pts, font::Big);
+    art::rect(x - 2, y + 11, pw + 4, 8, pal::alpha(pal::gold, 0.7f));  // a highlighter stroke
+    font::draw(pts, x, y + 5, pal::ink, font::Big);
+    font::draw("pts", x + pw + 4, y + 12, pal::muted);
+    const int lineY = y + 2 * kBand + 3;
+    if (rate_ > 0.05) font::draw("+" + fc::shortNumber(std::round(rate_)) + "/s", x, lineY, pal::clubs);
     const std::string deck =
         g.meta.decks.empty() ? std::string() : "Deck " + std::to_string(g.meta.decks.size() + 1) + kDot;
-    font::drawRight(deck + "Deal " + fc::withCommas(g.stats.deals), rx, 6, pal::onSky);
-    font::drawRight(fc::durationText(g.stats.playSeconds), rx, 17, pal::onSkyMuted);
+    font::drawRight(deck + "Deal " + fc::withCommas(g.stats.deals), pg.x + pg.w - 5, lineY, pal::ink2);
+    ui::tipArea(ui::Rect{x - 2, y + 2, L.menu.x - x - 2, 3 * kBand - 4},
+                {{"Points: " + fc::wholeNumber(g.points), pal::ink},
+                 {"Spend them on the upgrades below.", pal::ink2},
+                 {"", pal::ink},
+                 {"Earned in total: " + fc::wholeNumber(g.stats.earned), pal::muted},
+                 {"Last 20 seconds: " + fc::shortNumber(std::round(rate_)) + " per second", pal::muted},
+                 {"Play time: " + fc::durationText(g.stats.playSeconds), pal::muted}});
 
     // Menu button
     const ui::State st = ui::item(kIdMenu, L.menu);
@@ -1058,54 +1027,65 @@ void TableScreen::drawTopBar() {
     ui::tip(kIdMenu, {{"Menu", pal::ink}, {"Settings, help and quit. Key: Esc", pal::muted}});
 }
 
-// ---------------------------------------------------------------- panels
-
 void TableScreen::drawPanels() {
+    // The wall beside the window, and a spiral notebook pinned to it.
+    art::wall(L.sideX, 0, L.sideW, L.H);
+    const ui::Rect& pg = L.page;
+    art::rect(pg.x + 3, pg.y + 3, pg.w, pg.h, pal::alpha(pal::rgb(0x000000), 0.45f));
+    art::rect(pg.x, pg.y, pg.w, pg.h, pal::paper);
+    art::rect(pg.x, pg.y + pg.h - 1, pg.w, 1, pal::paperShade);
+    for (int y = pg.y + 3 * kBand - 1; y < pg.y + pg.h - 3; y += kBand) art::rect(pg.x + 1, y, pg.w - 2, 1, kRule);
+    art::rect(pg.x + 16, pg.y, 1, pg.h, kMarginLine);
+    art::spiral(pg.x, pg.y, pg.h);
+
+    // Three groups of upgrades, one ruled band per heading and two per entry.
     static const char* const kTitles[3] = {"Suits", "Court cards", "Dealer"};
     static const char* const kSubs[3] = {"13 cards each", "stack with suits", ""};
-    for (int i = 0; i < 3; ++i) {
-        const int x = L.panelX[i], y = L.panelY, w = L.panelW, h = L.panelH;
-        art::panel(x, y, w, h, true);
-        font::draw(kTitles[i], x + 8, y + 5, pal::ink);
-        font::drawRight(kSubs[i], x + w - 8, y + 5, pal::muted);
-        art::dottedH(x + 6, y + 15, w - 12, pal::muted);
-    }
-    const int ey = L.panelY + 18;
-    for (int k = 0; k < 4; ++k) drawUpgrade(fc::kHearts + k, L.panelX[0] + 2, ey + k * kEntryH, L.panelW - 4);
-    for (int k = 0; k < 4; ++k) drawUpgrade(fc::kJacks + k, L.panelX[1] + 2, ey + k * kEntryH, L.panelW - 4);
-    drawUpgrade(fc::kSpeed, L.panelX[2] + 2, ey, L.panelW - 4);
-    drawUpgrade(fc::kSort, L.panelX[2] + 2, ey + kEntryH, L.panelW - 4);
-    const int ry = ey + 2 * kEntryH + 2;
-    drawRecords(L.panelX[2] + 2, ry, L.panelW - 4, L.panelY + L.panelH - ry - 3);
+    const int x = pg.x + 20, w = pg.x + pg.w - 5 - x;
+    int y = pg.y + 3 * kBand;
+    auto heading = [&](int i) {
+        font::draw(kTitles[i], x, y + 3, pal::ink);
+        font::drawRight(kSubs[i], x + w, y + 3, pal::muted);
+        y += kBand;
+    };
+    heading(0);
+    for (int k = 0; k < 4; ++k, y += kEntryH) drawUpgrade(fc::kHearts + k, x, y, w);
+    heading(1);
+    for (int k = 0; k < 4; ++k, y += kEntryH) drawUpgrade(fc::kJacks + k, x, y, w);
+    heading(2);
+    drawUpgrade(fc::kSpeed, x, y, w);
+    y += kEntryH;
+    drawUpgrade(fc::kSort, x, y, w);
+    y += kEntryH;
+    drawRecords(x, y, w, pg.y + pg.h - 2 - y);
 }
 
 void TableScreen::drawUpgradeIcon(int u, int x, int y) {
+    // 16 x 16 badges.
     if (fc::isSuitUpgrade(u)) {
-        art::box(x, y, 18, 18, pal::suit(u), pal::ink);
-        art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
-        art::pip(u, x + 6, y + 5, pal::white);
+        art::box(x, y, 16, 16, pal::suit(u), pal::ink);
+        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
+        art::pip(u, x + 5, y + 4, pal::white);
     } else if (fc::isRankUpgrade(u)) {
-        art::box(x, y, 18, 18, pal::gold, pal::ink);
-        art::rect(x + 1, y + 1, 16, 1, pal::goldLight);
-        const char* label = fc::rankLabel(fc::rankForUpgrade(u));
-        font::drawCentered(label, x + 9, y + 2, pal::ink, font::Big);
+        art::box(x, y, 16, 16, pal::gold, pal::ink);
+        art::rect(x + 1, y + 1, 14, 1, pal::goldLight);
+        font::drawCentered(fc::rankLabel(fc::rankForUpgrade(u)), x + 8, y + 5, pal::ink);
     } else if (u == fc::kSpeed) {
-        art::box(x, y, 18, 18, pal::skyLight, pal::ink);
-        art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
-        font::draw("\xC2\xBB", x + 6, y + 6, pal::white);
-        font::draw("\xC2\xBB", x + 3, y + 6, pal::alpha(pal::white, 0.5f));
+        art::box(x, y, 16, 16, pal::speed, pal::ink);
+        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
+        font::draw("\xC2\xBB", x + 6, y + 5, pal::white);
+        font::draw("\xC2\xBB", x + 3, y + 5, pal::alpha(pal::white, 0.5f));
     } else if (u == fc::kSort) {
         // Four little piles, one per suit.
-        art::box(x, y, 18, 18, pal::paper, pal::ink);
+        art::box(x, y, 16, 16, pal::paperShade, pal::ink);
         for (int k = 0; k < 4; ++k) {
-            const int px = x + 2 + k * 4, h = 6 + (k % 2) * 2;
-            art::rect(px, y + 15 - h, 3, h, pal::suit(k));
-            art::rect(px, y + 15 - h, 3, 1, pal::alpha(pal::white, 0.4f));
+            const int px = x + 2 + k * 3 + (k > 1 ? 1 : 0), h = 6 + (k % 2) * 2;
+            art::rect(px, y + 13 - h, 2, h, pal::suit(k));
         }
     } else {
-        art::box(x, y, 18, 18, pal::clubs, pal::ink);
-        art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
-        font::draw("\xE2\x88\x9E", x + 5, y + 6, pal::white);
+        art::box(x, y, 16, 16, pal::clubs, pal::ink);
+        art::rect(x + 1, y + 1, 14, 1, pal::alpha(pal::white, 0.35f));
+        font::draw("\xE2\x88\x9E", x + 4, y + 5, pal::white);
     }
 }
 
@@ -1118,26 +1098,52 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     const double cost = maxed ? 0 : fc::priceOf(g, u);
     const bool afford = !maxed && g.points >= cost;
 
-    const ui::Rect r{x, y, w, kEntryH - 1};
+    const ui::Rect r{x - 2, y, w + 4, kEntryH - 1};
     const ui::State st = ui::item(kIdUpgrade + u, r);
     if (st.clicked || (st.repeat && !ownedAuto && afford)) {
         if (ownedAuto) setAuto(!g.autoDeal);
         else tryBuy(u);
     }
+    if (st.hover || st.focused) art::rect(r.x, r.y, r.w, r.h, pal::paperHover);
+    if (flash_[u] > 0) art::rect(r.x, r.y, r.w, r.h, pal::alpha(pal::goldLight, flash_[u]));
 
-    if (st.hover || st.focused) art::rect(x + 1, y, w - 2, kEntryH - 1, pal::paperHover);
-    if (flash_[u] > 0) art::rect(x + 1, y, w - 2, kEntryH - 1, pal::alpha(pal::goldLight, flash_[u]));
-    if (y > L.panelY + 20) art::dottedH(x + 4, y - 1, w - 8, pal::paperShade);
+    drawUpgradeIcon(u, x, y + 4);
+    const int tx = x + 20;
 
-    drawUpgradeIcon(u, x + 4, y + 6);
+    // The price, on a little tag.
+    std::string label;
+    Color lc = pal::ink, tagFill = pal::disabled;
+    if (ruled && !ownedAuto) {
+        label = "RULE";
+        lc = pal::muted;
+        tagFill = pal::paperShade;
+    } else if (maxed && !ownedAuto) {
+        label = std::string(kStar) + "MAX";
+        lc = pal::goldDark;
+        tagFill = pal::paperShade;
+    } else if (ownedAuto) {
+        label = g.autoDeal ? "ON" : "OFF";
+        lc = g.autoDeal ? pal::clubs : pal::muted;
+        tagFill = pal::paper;
+    } else {
+        label = fc::shortNumber(cost);
+        lc = afford ? pal::ink : pal::disabledText;
+        tagFill = afford ? pal::gold : pal::disabled;
+    }
+    const int shakeX = wobble(denied_[u]);
+    const int tagW = std::max(30, font::width(label) + 8);
+    const int tagX = x + w - tagW + shakeX, tagY = y + 1 + (st.down ? 1 : 0);
+    art::box(tagX, tagY, tagW, 11, tagFill, pal::ink);
+    if (tagFill.r == pal::gold.r && tagFill.g == pal::gold.g) art::rect(tagX + 1, tagY + 1, tagW - 2, 1, pal::goldLight);
+    font::drawCentered(label, tagX + tagW / 2, tagY + 2, lc);
+    if (!maxed && !afford && !ownedAuto && cost > 0) {
+        // Progress towards affording it.
+        const int fw = static_cast<int>((tagW - 4) * std::clamp(g.points / cost, 0.0, 1.0));
+        art::rect(tagX + 2, tagY + 9, fw, 1, pal::goldDark);
+    }
 
-    // Name and level
-    const int tx = x + 27;
-    const int bx = x + w - 60;  // cost button
-    font::draw(fc::upgradeName(u), tx, y + 4, pal::ink);
-    if (u != fc::kAuto) font::drawRight("Lv " + std::to_string(lv), bx - 5, y + 4, maxed ? pal::goldDark : pal::muted);
-
-    // What it does now, and next.
+    // Name, then what it does now and next.
+    font::draw(fc::upgradeName(u), tx, y + 3, pal::ink);
     std::vector<widget::Run> fx;
     auto now = [&](const std::string& s) { fx.push_back({s, pal::ink2}); };
     auto next = [&](const std::string& s) {
@@ -1163,46 +1169,21 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     } else {
         fx.push_back({ownedAuto ? (g.autoDeal ? "Dealing by itself" : "Switched off") : "Deals by itself", pal::muted});
     }
+    const std::string lvText = "Lv " + std::to_string(lv);
+    const int lvW = font::width(lvText);
+    if (u != fc::kAuto && widget::runsWidth(fx) > w - 20 - lvW - 4) fx.erase(fx.begin());  // drop "Lock " if short of room
     widget::drawRuns(fx, tx, y + 14);
+    if (u != fc::kAuto) font::drawRight(lvText, x + w, y + 14, maxed ? pal::goldDark : pal::muted);
 
-    // Level pips
+    // Level pips along the ruled line under the entry.
     if (u != fc::kAuto) {
-        const int barX = tx, barY = y + 25, barW = bx - 6 - tx;
+        const int barW = w - 20;
         const int seg = std::max(1, (barW + 1) / mx - 1);
         const Color on = upgradeColor(u);
         const int cap = fc::levelCap(g, u);
         for (int i = 0; i < mx; ++i)
-            art::rect(barX + i * (seg + 1), barY, seg, i < cap ? 3 : 1, i < lv ? on : pal::paperShade);
+            art::rect(tx + i * (seg + 1), y + kEntryH - 2, seg, i < cap ? 2 : 1, i < lv ? on : pal::rgb(0xBCC6D8));
     }
-
-    // Cost button (a switch once Auto-Deal is owned).
-    const int shakeX = denied_[u] > 0 ? static_cast<int>(std::lround(std::sin(denied_[u] * 30.0f) * 2 * denied_[u])) : 0;
-    const int bY = y + 6;
-    art::ButtonStyle style = art::ButtonStyle::Disabled;
-    if (ownedAuto) style = art::ButtonStyle::Paper;
-    else if (afford) style = art::ButtonStyle::Gold;
-    const int off = art::button(bx + shakeX, bY, 56, 18, style, st.hover || st.focused, st.down);
-    if (!maxed && !afford && !ownedAuto && cost > 0) {
-        // Progress towards affording it.
-        const int fw = static_cast<int>(52 * std::clamp(g.points / cost, 0.0, 1.0));
-        art::rect(bx + shakeX + 2, bY + 15, fw, 1, pal::goldDark);
-    }
-    std::string label;
-    Color lc = pal::ink;
-    if (ruled && !ownedAuto) {
-        label = "RULE";
-        lc = pal::muted;
-    } else if (maxed && !ownedAuto) {
-        label = std::string(kStar) + " MAX";
-        lc = pal::goldDark;
-    } else if (ownedAuto) {
-        label = g.autoDeal ? "ON" : "OFF";
-        lc = g.autoDeal ? pal::clubs : pal::muted;
-    } else {
-        label = fc::shortNumber(cost);
-        lc = afford ? pal::ink : pal::disabledText;
-    }
-    font::drawCentered(label, bx + shakeX + 28, bY + 6 + off, lc);
     if (st.focused) widget::focusRing(r);
     upgradeTip(u);
 }
@@ -1210,59 +1191,74 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
 void TableScreen::drawRecords(int x, int y, int w, int h) {
     const fc::GameState& g = app_.game;
     const fc::Stats& s = g.stats;
-    art::dottedH(x + 4, y - 1, w - 8, pal::paperShade);
-    font::draw("Records", x + 6, y + 3, pal::muted);
-    const int half = (w - 12) / 2;
-    auto row = [&](int col, int line, const std::string& label, const std::string& value, Color vc) {
-        const int lx = x + 6 + col * (half + 4), ly = y + 14 + line * 10;
+    const int half = (w - 6) / 2;
+    int line = 0;
+    auto row = [&](int col, const std::string& label, const std::string& value, Color vc) {
+        const int lx = x + col * (half + 6), ly = y + line * kBand + 3;
         font::draw(label, lx, ly, pal::muted);
-        font::drawRight(value, lx + half - 2, ly, vc);
+        font::drawRight(value, lx + half, ly, vc);
     };
-    row(0, 0, "Deals", fc::withCommas(s.deals), pal::ink);
-    row(1, 0, "Best deal", std::to_string(s.bestExact) + kStar, pal::ink);
-    row(0, 1, "Best run", kTimes + std::to_string(s.bestCombo), pal::ink);
-    row(1, 1, "Full suits", fc::withCommas(s.suitsCompleted), pal::ink);
-    row(0, 2, "Per deal", fc::shortNumber(std::round(expect_.points)), pal::ink);
-    row(1, 2, "Perfect", fc::withCommas(s.perfectDecks), s.perfectDecks > 0 ? pal::goldDark : pal::ink);
-
-    const int sy = y + 46, sh = h - 48;
-    if (fc::canSeal(g) && sh >= 6) {
-        // Seal meter: what sealing pays now, and the bonus filling up.
-        const int bonus = fc::sealBonus(g), due = fc::ruleRewardDue(g);
-        const int total = fc::sealsForDeck(g) + due;
-        font::draw("Seal: +" + std::to_string(total) + " Seals", x + 6, sy, pal::goldDark);
-        font::drawRight("bonus " + std::to_string(bonus) + "/10", x + w - 6, sy, pal::muted);
-        const int mw = w - 12, my = sy + 10;
-        art::rect(x + 6, my, mw, 3, pal::paperShade);
-        art::rect(x + 6, my, mw * bonus / 10, 3, pal::gold);
-        ui::tipArea(ui::Rect{x, sy - 2, w, 16},
-                    {{"Seal this deck", pal::ink},
-                     {"Sealing pays 10 Seals, plus 1 for every 5 more perfect decks (up to +10).", pal::ink2},
-                     {due > 0 ? "House Rule reward: +" + std::to_string(due) + " Seals" : "", pal::clubs},
-                     {"Seals buy permanent talents in the Workshop.", pal::ink2},
-                     {"Points and upgrades start over; Seals and talents stay.", pal::muted},
-                     {"Seal from the menu (Esc).", pal::muted}});
-    } else if (sh >= 6 && !g.history.empty()) {
-        // Sparkline: exact cards in each of the recent deals.
-        const int n = std::min<int>(static_cast<int>(g.history.size()), (w - 12) / 2);
-        const int start = static_cast<int>(g.history.size()) - n;
-        for (int i = 0; i < n; ++i) {
-            const int v = g.history[start + i];
-            const int bh = std::max(1, v * sh / fc::kCards);
-            art::rect(x + 6 + i * 2, sy + sh - bh, 1, bh, v == fc::kCards ? pal::gold : pal::skyLight);
-        }
-        art::rect(x + 6, sy + sh, (w - 12), 1, pal::paperShade);
+    const int lines = std::max(0, h / kBand);
+    const bool seal = fc::canSeal(g);
+    const int statLines = std::min(3, lines - (seal ? 1 : 0));
+    if (statLines > 0) {
+        row(0, "Deals", fc::shortNumber(s.deals), pal::ink);
+        row(1, "Best", std::to_string(s.bestExact) + kStar, pal::ink);
+        ++line;
     }
-    ui::tipArea(ui::Rect{x, y, w, h},
+    if (statLines > 1) {
+        row(0, "Best run", kTimes + std::to_string(s.bestCombo), pal::ink);
+        row(1, "Suits", fc::shortNumber(s.suitsCompleted), pal::ink);
+        ++line;
+    }
+    if (statLines > 2) {
+        row(0, "Per deal", fc::shortNumber(std::round(expect_.points)), pal::ink);
+        row(1, "Perfect", fc::shortNumber(s.perfectDecks), s.perfectDecks > 0 ? pal::goldDark : pal::ink);
+        ++line;
+    }
+    ui::tipArea(ui::Rect{x - 2, y, w + 4, line * kBand},
                 {{"Records", pal::ink},
                  {"Exact cards in total: " + fc::withCommas(s.exactCards), pal::ink2},
                  {"Average per deal: " + fixed1(s.deals ? static_cast<double>(s.exactCards) / s.deals : 0), pal::ink2},
                  {"Expected right now: " + fixed1(expect_.exact) + " exact, " +
                       fc::wholeNumber(expect_.points) + " points per deal",
                   pal::ink2},
+                 {"Full suits: " + fc::withCommas(s.suitsCompleted), pal::ink2},
                  {"Points earned: " + fc::wholeNumber(s.earned), pal::ink2},
-                 {"Play time: " + fc::durationText(s.playSeconds), pal::ink2},
-                 {"The bars show exact cards in your recent deals.", pal::muted}});
+                 {"Play time: " + fc::durationText(s.playSeconds), pal::ink2}});
+    if (line >= lines) return;
+
+    const int sy = y + line * kBand;
+    if (seal) {
+        // Seal meter: what sealing pays now, and the bonus filling up.
+        const int bonus = fc::sealBonus(g), due = fc::ruleRewardDue(g);
+        const int total = fc::sealsForDeck(g) + due;
+        font::draw("Seal: +" + std::to_string(total), x, sy + 3, pal::goldDark);
+        const int mx = x + font::width("Seal: +" + std::to_string(total)) + 6, mw = x + w - mx;
+        art::rect(mx, sy + 5, mw, 3, pal::paperShade);
+        art::rect(mx, sy + 5, mw * bonus / 10, 3, pal::gold);
+        ui::tipArea(ui::Rect{x - 2, sy, w + 4, kBand},
+                    {{"Seal this deck", pal::ink},
+                     {"Sealing pays 10 Seals, plus 1 for every 5 more perfect decks (up to +10).", pal::ink2},
+                     {"Bonus so far: " + std::to_string(bonus) + " of 10", pal::ink2},
+                     {due > 0 ? "House Rule reward: +" + std::to_string(due) + " Seals" : "", pal::clubs},
+                     {"Seals buy permanent talents in the Workshop.", pal::ink2},
+                     {"Points and upgrades start over; Seals and talents stay.", pal::muted},
+                     {"Seal from the menu (Esc).", pal::muted}});
+        return;
+    }
+    // Room to spare: exact cards in each recent deal, as little bars.
+    const int sh = (lines - line) * kBand - 4;
+    if (sh < 6 || g.history.empty()) return;
+    const int n = std::min<int>(static_cast<int>(g.history.size()), w / 2);
+    const int start = static_cast<int>(g.history.size()) - n;
+    for (int i = 0; i < n; ++i) {
+        const int v = g.history[start + i];
+        const int bh = std::max(1, v * sh / fc::kCards);
+        art::rect(x + i * 2, sy + 2 + sh - bh, 1, bh, v == fc::kCards ? pal::gold : pal::speed);
+    }
+    ui::tipArea(ui::Rect{x - 2, sy, w + 4, sh + 4},
+                {{"Recent deals", pal::ink}, {"Exact cards in each of your last deals.", pal::ink2}});
 }
 
 // ---------------------------------------------------------------- tooltips
@@ -1280,7 +1276,7 @@ void TableScreen::upgradeTip(int u) {
         const std::string name = fc::suitName(u);
         t.push_back({std::string(kSuitGlyph[u]) + " " + name + lvText, pal::suit(u)});
         t.push_back({"All 13 " + name + " snap into their exact slot more often.", pal::ink2});
-        t.push_back({"Every suit needs its own: a suit can find its section by luck, but never its order.", pal::muted});
+        t.push_back({"Every suit needs its own: a suit can find its row by luck, but never its order.", pal::muted});
         t.push_back({"", pal::ink});
         t.push_back({"Lock: " + pct(fc::suitLock(lv)) + (maxed ? "" : kArrow + pct(fc::suitLock(lv + 1))), pal::ink});
     } else if (fc::isRankUpgrade(u)) {
@@ -1296,7 +1292,7 @@ void TableScreen::upgradeTip(int u) {
                          (maxed ? "" : kArrow + pct(fc::lockChance(nx, card))),
                      pal::muted});
     } else if (u == fc::kSpeed) {
-        t.push_back({std::string("Quick Hands") + lvText, pal::skyDeep});
+        t.push_back({std::string("Quick Hands") + lvText, pal::speed});
         t.push_back({"The dealer's hands get faster: more deals, more points.", pal::ink2});
         t.push_back({"", pal::ink});
         const fc::DealTiming a = fc::dealTiming(lv), b = fc::dealTiming(maxed ? lv : lv + 1);
@@ -1316,11 +1312,11 @@ void TableScreen::upgradeTip(int u) {
         }
     } else if (u == fc::kSort) {
         t.push_back({std::string("Tidy Piles") + lvText, pal::goldDark});
-        t.push_back({"Cards that don't lock get pulled into their own suit's section, for every suit.", pal::ink2});
-        t.push_back({"The sections share the row: once three suits are home, the last pile fills itself.",
+        t.push_back({"Cards that don't lock get pulled into their own suit's row, for every suit.", pal::ink2});
+        t.push_back({"The rows share the cards: once three suits are home, the last row fills itself.",
                      pal::muted});
         t.push_back({"", pal::ink});
-        t.push_back({"Pull to section: " + pct(fc::suitSort(lv)) + (maxed ? "" : kArrow + pct(fc::suitSort(lv + 1))),
+        t.push_back({"Pull to its row: " + pct(fc::suitSort(lv)) + (maxed ? "" : kArrow + pct(fc::suitSort(lv + 1))),
                      pal::ink});
     } else {
         t.push_back({"Auto-Deal", pal::clubs});
@@ -1379,7 +1375,7 @@ void TableScreen::slotTip(int p) {
         t.push_back({"Stickers change it from " + pct(fc::lockChance(g.lv, p)), pal::clubs});
     const double sort = dealOdds_.sort[s];
     if (sort > 0)
-        t.push_back({"Otherwise pulled into the " + std::string(fc::suitName(s)) + " section: " + pct(sort), pal::muted});
+        t.push_back({"Otherwise pulled into the " + std::string(fc::suitName(s)) + " row: " + pct(sort), pal::muted});
 
     const Dealer::Slot& sl = dealer_.slot(p);
     if (shown_ && sl.revealed && sl.card >= 0) {
@@ -1403,7 +1399,7 @@ void TableScreen::slotTip(int p) {
         if (cr.bonus > 0)
             t.push_back({"Suit complete: +" + fc::wholeNumber(cr.bonus), pal::goldDark});
     }
-    ui::tipArea(ui::Rect{slotX(p) - 1, L.rowY - 2, kPitch, 36}, t);
+    ui::tipArea(slotHit(p), t);
 }
 
 // ---------------------------------------------------------------- stickers
@@ -1462,10 +1458,12 @@ void TableScreen::placeAt(int slot) {
     throwArmed_ = 0;
     wiggle_[slot] = 1;
     audio::play(audio::Buy, 0.9f, 1.15f);
-    const float x = static_cast<float>(slotX(slot) + art::kCardW / 2);
-    fx_.sparkle(x, static_cast<float>(L.rowY - 3), 8, widget::stickerFill(type), fxRng_, 40);
+    const ui::Rect spot = stickerSpot(slot);
+    const float x = static_cast<float>(spot.cx());
+    fx_.sparkle(x, static_cast<float>(spot.cy()), 8, widget::stickerFill(type), fxRng_, 40);
     if (r == fc::PlaceResult::Replaced)
-        fx_.pop(x, static_cast<float>(L.rowY - 12), "Peeled off " + peeled, pal::white, pal::ink, font::Body, 1.4f, 10);
+        fx_.pop(x, static_cast<float>(scene::slotRect(slot).y - 6), "Peeled off " + peeled, pal::white, pal::ink,
+                font::Body, 1.4f, 10);
     refresh();
     // The cards it helps shimmer, like after an upgrade.
     for (int p = 0; p < fc::kCards; ++p)
@@ -1479,22 +1477,22 @@ void TableScreen::drawStickers() {
     for (int i = 0; i < static_cast<int>(g.stickers.size()); ++i) {
         const fc::PlacedSticker st = g.stickers[static_cast<size_t>(i)];
         if (st.slot < 0) continue;
-        const int x = slotX(st.slot);
-        int y = L.rowY - 7;
+        const ui::Rect spot = stickerSpot(st.slot);
+        int y = spot.y;
         const float w = wiggle_[st.slot];
         if (w > 0 && !app_.settings.reducedMotion) y -= static_cast<int>(std::lround(std::sin(w * kPi) * 3));
         const bool inert = st.type == fc::kMirror && fc::effectiveSticker(g, i) < 0;
-        widget::sticker(st.type, st.foil, x + 1, y, 1, inert ? 0.6f : 1.0f);
-        if (w > 0.6f) art::frame(x, y - 1, 11, 11, pal::alpha(pal::white, (w - 0.6f) * 2.5f));
+        widget::sticker(st.type, st.foil, spot.x, y, 1, inert ? 0.6f : 1.0f);
+        if (w > 0.6f) art::frame(spot.x - 1, y - 1, 11, 11, pal::alpha(pal::white, (w - 0.6f) * 2.5f));
         if (holding) continue;  // the slots take the clicks while placing
         // Click to pick it up and move it.
-        const ui::Rect r{x, L.rowY - 7, art::kCardW, 9};
+        const ui::Rect r{spot.x - 1, spot.y - 1, 11, 11};
         const ui::State s = ui::item(kIdSticker + st.slot, r, true, false);
-        if (s.hover) art::frame(x, L.rowY - 8, 11, 11, pal::white);
+        if (s.hover) art::frame(r.x, r.y, r.w, r.h, pal::white);
         std::vector<ui::TipLine> tip = widget::stickerLines(st.type, st.foil);
         if (st.type == fc::kMirror) {
             const int eff = fc::effectiveSticker(g, i);
-            tip.push_back({eff >= 0 ? std::string("Copying: ") + fc::stickerName(eff) : "Nothing to its left to copy.",
+            tip.push_back({eff >= 0 ? std::string("Copying: ") + fc::stickerName(eff) : "Nothing before it to copy.",
                            eff >= 0 ? pal::clubs : pal::hearts});
         }
         if (fc::effectiveSticker(g, i) == fc::kTally)
@@ -1521,7 +1519,7 @@ void TableScreen::drawPackButton() {
     const bool afford = found || g.points >= price;
     const ui::State st = ui::item(kIdPack, a, !holding);
     if (st.clicked) openPack();
-    const int shakeX = packDenied_ > 0 ? static_cast<int>(std::lround(std::sin(packDenied_ * 30.0f) * 2 * packDenied_)) : 0;
+    const int shakeX = wobble(packDenied_);
     const art::ButtonStyle style = holding ? art::ButtonStyle::Disabled
                                            : (found ? art::ButtonStyle::Gold
                                                     : (afford ? art::ButtonStyle::Paper : art::ButtonStyle::Disabled));
@@ -1530,20 +1528,20 @@ void TableScreen::drawPackButton() {
         art::rect(a.x + shakeX + 2, a.y + a.h - 3, static_cast<int>((a.w - 4) * std::clamp(g.points / price, 0.0, 1.0)),
                   1, pal::goldDark);
     // A little sticker on the button, then the words.
-    widget::sticker(fc::kSpotlight, found && static_cast<int>(app_.clock * 2) % 2 == 0, a.x + shakeX + 4, a.y + 3 + off);
+    widget::sticker(fc::kSpotlight, found && static_cast<int>(app_.clock * 2) % 2 == 0, a.x + shakeX + 3, a.y + 2 + off);
     std::string label;
     if (holding) label = "Placing...";
     else if (found) label = "Open pack (" + std::to_string(g.packsWaiting) + ")";
     else label = "Stickers " + fc::shortNumber(price);
-    font::drawCentered(label, a.cx() + shakeX + 6, a.y + 4 + off, holding || !afford ? pal::disabledText : pal::ink);
+    font::drawCentered(label, a.cx() + shakeX + 6, a.y + 3 + off, holding || !afford ? pal::disabledText : pal::ink);
     if (st.focused) widget::focusRing(a);
 
     std::vector<ui::TipLine> t = {
         {"Sticker packs", pal::ink},
-        {"Each pack shows " + std::to_string(fc::packSize(g)) + " stickers: keep one and stick it on the row.", pal::ink2},
+        {"Each pack shows " + std::to_string(fc::packSize(g)) + " stickers: keep one and stick it on a slot.", pal::ink2},
         {"Stickers bend the rules for this deck, and come off when you seal it.", pal::ink2},
         {"", pal::ink},
-        {"On the row: " + std::to_string(fc::stickersPlaced(g)) + " of " + std::to_string(fc::stickerSpots(g)) +
+        {"On the table: " + std::to_string(fc::stickersPlaced(g)) + " of " + std::to_string(fc::stickerSpots(g)) +
              " spots",
          pal::ink},
     };
@@ -1570,8 +1568,7 @@ void TableScreen::drawPlacing() {
     ui::setDefaultFocus(kIdSlot + (heldFrom_ >= 0 ? heldFrom_ : 0));
     int target = -1;
     for (int p = 0; p < fc::kCards; ++p) {
-        const ui::Rect r{slotX(p) - 1, L.rowY - 9, kPitch, 45};
-        const ui::State st = ui::item(kIdSlot + p, r);
+        const ui::State st = ui::item(kIdSlot + p, slotHit(p));
         if (st.hover || st.focused) target = p;
         if (st.clicked) {
             placeAt(p);
@@ -1581,23 +1578,21 @@ void TableScreen::drawPlacing() {
     }
     previewAt(target);
 
-    // The strip: the sticker, what it does, and the way out.
-    const int sx = L.rowX + 140, sy = L.sumY + 49, sw = kRowW - 140, sh = 28;
-    const int shakeX = placeDenied_ > 0 ? static_cast<int>(std::lround(std::sin(placeDenied_ * 30.0f) * 2 * placeDenied_)) : 0;
-    art::rect(sx + 1 + shakeX, sy + 1, sw, sh, pal::alpha(pal::ink, 0.25f));
-    art::box(sx + shakeX, sy, sw, sh, pal::paper, pal::ink);
-    widget::sticker(held.type, held.foil, sx + 5 + shakeX, sy + 5, 2);
-    const int tx = sx + 28 + shakeX;
-    const int bw = 62, bh = 13, by = sy + sh - bh - 3;
-    const int textW = sw - 28 - 2 * bw - 14;
+    // The strip in front of the cards: the sticker, what it does, and the way out.
+    const int shakeX = wobble(placeDenied_);
+    const int sx = L.sumX - 4 + shakeX, sy = L.frontY + 4, sw = L.sumW + 8, sh = L.H - L.frontY - 8;
+    art::rect(sx + 2, sy + 2, sw, sh, pal::alpha(pal::ink, 0.4f));
+    art::box(sx, sy, sw, sh, pal::paper, pal::ink);
+    widget::sticker(held.type, held.foil, sx + 5, sy + 5, 2);
+    const int tx = sx + 28;
     std::vector<widget::Run> head = {{fc::stickerName(held.type), pal::ink},
                                      {kDot + std::string(fc::rarityName(fc::stickerRarity(held.type))),
                                       fc::stickerRarity(held.type) == fc::kRare ? pal::goldDark : pal::muted}};
     if (held.foil) head.push_back({kDot + std::string("foil"), pal::goldDark});
-    widget::drawRuns(head, tx, sy + 3);
-    const std::vector<std::string> lines = font::wrap(fc::stickerText(held.type), textW);
+    widget::drawRuns(head, tx, sy + 4);
+    const std::vector<std::string> lines = font::wrap(fc::stickerText(held.type), sw - 28 - 6);
     for (size_t i = 0; i < lines.size() && i < 2; ++i)
-        font::draw(lines[i], tx, sy + 12 + static_cast<int>(i) * 8, pal::ink2);
+        font::draw(lines[i], tx, sy + 14 + static_cast<int>(i) * 9, pal::ink2);
 
     // What happens on the slot under the cursor.
     std::string say;
@@ -1609,7 +1604,7 @@ void TableScreen::drawPlacing() {
             say = "Replace " + std::string(fc::stickerName(g.stickers[static_cast<size_t>(there)].type));
             sc = pal::hearts;
         } else if (full) {
-            say = "Row full: pick a sticker to replace";
+            say = "All spots used: pick a sticker to replace";
             sc = pal::hearts;
         } else {
             say = fc::cardName(target);
@@ -1620,12 +1615,13 @@ void TableScreen::drawPlacing() {
             sc = pal::clubs;
         }
     } else {
-        say = full ? "Row full: stick it over an old sticker" : (heldFrom_ >= 0 ? "Click a slot to move it" : "Click a slot to stick it on");
+        say = full ? "All spots used: stick it over an old one" : (heldFrom_ >= 0 ? "Click a slot to move it" : "Click a slot to stick it on");
         say += " (" + std::to_string(fc::stickersPlaced(g)) + "/" + std::to_string(fc::stickerSpots(g)) + ")";
     }
-    font::drawRight(say, sx + sw - 6 + shakeX, sy + 3, sc);
+    const int bw = 62, bh = 13, by = sy + sh - bh - 3;
+    font::draw(say, sx + 6, by + 3, sc);
 
-    const int b1 = sx + sw - 2 * bw - 9 + shakeX, b2 = sx + sw - bw - 5 + shakeX;
+    const int b1 = sx + sw - 2 * bw - 9, b2 = sx + sw - bw - 5;
     if (heldFrom_ >= 0) {
         if (widget::button(kIdPutBack, ui::Rect{b1, by, bw, bh}, "Put back")) {
             placeAt(heldFrom_);
@@ -1647,10 +1643,12 @@ void TableScreen::drawPlacing() {
         }
     }
 
-    // The sticker in hand follows the pointer, or sits on the chosen slot.
+    // The sticker in hand sits on the chosen slot, or follows the pointer.
     if (target >= 0) {
-        widget::sticker(held.type, held.foil, slotX(target) + 1, L.rowY - 9, 1, 0.9f);
-        art::frame(slotX(target) - 1, L.rowY - 10, 13, 47, pal::alpha(pal::white, 0.8f));
+        const ui::Rect spot = stickerSpot(target);
+        widget::sticker(held.type, held.foil, spot.x, spot.y - 1, 1, 0.9f);
+        const ui::Rect hr = slotHit(target);
+        art::frame(hr.x, hr.y, hr.w, hr.h, pal::alpha(pal::white, 0.8f));
     } else if (g_in.mouseInside && !ui::keyboardMode()) {
         widget::sticker(held.type, held.foil, static_cast<int>(g_in.mouse.x) + 3, static_cast<int>(g_in.mouse.y) + 3, 1,
                         0.85f);
@@ -1674,14 +1672,14 @@ std::string TableScreen::hint() const {
 
     if (g.stats.deals == 0 && !busy) return "Press SHUFFLE (or Space) to deal all 52 cards.";
     if (g.stats.deals == 0) return "Cards that land on their own ghost earn a gold star.";
-    if (!boughtAny && canBuyAny) return "You can afford an upgrade: click one below, or press its number key.";
+    if (!boughtAny && canBuyAny) return "You can afford an upgrade: click it in the notebook, or press its number key.";
     if (!boughtAny) return "Stars in a row multiply: the 5th star in a run scores 50.";
     if (g.lv[fc::kSpeed] == 0 && g.stats.deals >= 3) return "Quick Hands deals faster: more deals, more points.";
     if (g.lv[fc::kAuto] == 0 && fc::canAfford(g, fc::kAuto))
         return "Auto-Deal is affordable: click it under SHUFFLE, or press A.";
     if (courtSum == 0 && suitMax >= 3) return "Court upgrades stack with suits: a Queen of Hearts gets both.";
     if (g.lv[fc::kAuto] > 0 && !g.autoDeal) return "Auto-Deal is off. Press A to switch it on.";
-    if (g.lv[fc::kSort] == 0 && suitMax >= 4) return "Tidy Piles pulls stray cards into their own suit's section.";
+    if (g.lv[fc::kSort] == 0 && suitMax >= 4) return "Tidy Piles pulls stray cards into their own suit's row.";
     if (g.packsWaiting > 0) return "You found a sticker pack! Open it with the Stickers button, or press S.";
     if (g.packsOpened == 0 && g.points >= fc::packPrice(g) && g.lv[fc::kAuto] > 0)
         return "Sticker packs are on sale: a sticker on the row bends the rules for this deck.";
@@ -1695,10 +1693,10 @@ std::string TableScreen::hint() const {
         return std::string("House Rule ") + fc::ruleName(g.meta.rule) + ": " + fc::ruleText(g.meta.rule);
     static const char* const kTips[] = {
         "Hover any card to see its chance of landing in place.",
-        "A whole suit in place pays a big bonus.",
+        "A whole row of one suit in place pays a big bonus.",
         "The bar under each card shows its lock chance.",
         "Hover an upgrade to see how it changes the perfect-deal odds.",
-        "The bars in Records show your recent deals.",
+        "Click the writing on the window for another comparison.",
     };
     const int i = static_cast<int>(app_.clock / 14.0) % 5;
     return kTips[i];

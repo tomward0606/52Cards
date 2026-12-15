@@ -47,8 +47,8 @@ has dealt at least one perfect deck.
   cosmetics and settings.
 
 The sealed deck goes onto a shelf in the Collection, labelled with its run
-time. A short ceremony plays: the row gathers into the deck and a wax seal
-stamps it. The next run starts at "1 in 8.07×10⁶⁷" again.
+time. A short ceremony plays: confetti and a "Deck sealed" banner, and the
+odds readout slides back. The next run starts at "1 in 8.07×10⁶⁷" again.
 
 ## 4. Seals
 

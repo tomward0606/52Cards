@@ -15,8 +15,8 @@ with the rules in an engine-free core library.
 | Core loop | Done: shuffle → reveal → earn → upgrade, auto-deal, records; sealing decks, Workshop talents, House Rules, Collection | No Daily Deck or achievements yet (§3.7) |
 | Shuffle model | Exact, provably valid, swappable, with an exact odds formula | – |
 | Balance | Simulated: first perfect deck at a median of 1 h 41 min | Mid-game waits reach 4–5 minutes (§3.6) |
-| Visuals | Pixel art at integer scale, custom font, motion and feedback | Card art is minimal (11×17 px) |
-| Audio | 15 synthesised effects and a music loop, no asset files | One music track |
+| Visuals | A 2.5D pixel-art room: cards flip down onto a table by a rainy window, with a sleeping cat; custom font, motion and feedback | One scene: no day/night yet, and the cat only sleeps and purrs |
+| Audio | 16 synthesised effects, a music loop and a rain loop, no asset files | One music track |
 | UX | Tooltips with before → after numbers, hints, keyboard and gamepad | No key remapping, no UI scale option |
 | Accessibility | Symbols as well as colours, reduced motion, shake toggle | No colour-blind palette, no localisation |
 | Platforms | Linux and Windows builds made; core runs anywhere | Windows exe not run yet; macOS untested (§6) |
@@ -96,8 +96,8 @@ hours:
   cards falls from 0.18 s to 0.008 s, so a whole deal takes about 0.8 s at
   the top level instead of 11 s.
 - **Tidy Piles**, one sorting track shared by all suits (20 levels). Each suit
-  upgrade only locks its own cards in their exact place. The four suit
-  sections share the row, so once three suits are home the last section
+  upgrade only locks its own cards in their exact place. The four suits
+  share the 52 places, so once three suits are home the last suit's row
   fills by elimination; a per-suit sort would make the fourth suit's upgrade
   feel wasted. See [docs/REDESIGN.md](docs/REDESIGN.md) §4.
 - **Records**: best deal, best run, full suits, perfect decks, and a
@@ -114,10 +114,9 @@ three stages:
    same card, as the concept asks. Number cards (2–10) only have the suit
    lock.
 2. **Sort.** Each card that didn't lock is pulled into a random free slot in
-   its own suit's section, with the *sort chance* from Tidy Piles (the same
-   for every suit). A section always
-   has exactly as many free slots as its suit has loose cards, so a sorted
-   card always fits.
+   its own suit's row, with the *sort chance* from Tidy Piles (the same for
+   every suit). A row always has exactly as many free slots as its suit has
+   loose cards, so a sorted card always fits.
 3. **Shuffle.** The remaining cards are shuffled fairly into the remaining
    gaps.
 
@@ -253,8 +252,8 @@ purchase track); offline progress (§3.7) would help further.
 The per-deck build layer, like a Balatro run's Jokers (design in
 [docs/REDESIGN.md](docs/REDESIGN.md) §2, "As built").
 
-- **What they are:** 30 stickers go on the row's slots: 3 spots at first,
-  up to 8.
+- **What they are:** 30 kinds of sticker, stuck on the cards' places on
+  the table: 3 spots at first, up to 8.
 - **Where they come from:** packs bought with points (keep 1 of 3), plus
   free packs at milestones.
 - **The odds stay exact:** every effect is either a per-card lock chance,
@@ -282,35 +281,63 @@ The per-deck build layer, like a Balatro run's Jokers (design in
 
 ![A first deal, with a tooltip](docs/screenshots/first-deal.png)
 
-- **Palette.** The concept's suit colours are used exactly: Hearts #D52F38,
-  Diamonds #2874D0, Clubs #27864A, Spades #7451B8. They sit on a soft
-  periwinkle table, with cream "paper" panels and gold for anything you can
-  act on (an affordable upgrade, the Shuffle button). There is no felt green
-  and no casino imagery, per the concept.
-- **The row.** All 52 slots sit in one horizontal row, in four suit
-  sections. Each slot shows a faint ghost of its target card. Under each card
-  are its result symbol (a gold star for exact, a suit pip for right suit, a
-  square for right rank) and its lock bar. A legend under the row explains
-  them. Hovering a slot shows its lock and sort chances and what landed.
-- **Cards** are 11×17 px with readable ranks and suit pips, and a patterned
-  back.
-- **Motion.** A deal starts with the old cards swept back into the deck
-  (nearest first), a riffle, then each card flying to its slot along a
-  drop-then-glide curve with a soft shadow, and a flip.
+The first version had a saturated blue table and chunky outlined numbers
+that read too much like Balatro ([docs/REDESIGN.md](docs/REDESIGN.md) §1).
+The look has been redone as a room.
+
+- **The scene.** You sit at a wooden table by a window on a rainy night.
+  Through the glass are the lights of a town, fairy lights along the top of
+  the frame, and rain in two layers: short faint streaks far away and longer
+  ones close by. Water beads on the glass, and a few drops run down it. A
+  candle flickers, a mug of tea steams, a plant sits on the sill, and Mochi
+  the cat sleeps at the back of the table. Mochi breathes in four frames and
+  purrs when stroked. The table, the night sky and the mist are baked into
+  textures when the window size changes; the rain, the candle and the cat
+  are drawn every frame.
+- **2.5D.** The table is drawn in perspective: a point Z units back is drawn
+  at D/(D+Z) of its size. The 52 cards lie in a 4×13 grid, one row per
+  suit: Hearts at the back, Spades nearest you, 2 up to Ace from left to
+  right. Each row is about 5% smaller than the one in front. Cards at rest
+  come from sprites drawn at each row's exact size (22 to 26 px wide), so
+  their pixels stay crisp. Cards in the air are scaled freely.
+- **The deal.** The old cards are turned face down where they lie and swept
+  back into the deck, nearest first. The deck riffles. Then each card is
+  tossed from the deck face down in a low arc, with a little spin that
+  settles as it lands, and flips: it lifts, turns edge-on and opens face up.
+  A card's shadow stays on the table and spreads and fades as the card
+  rises.
+- **Palette.** The concept's suit colours are used exactly, and only on the
+  cards and their markers: Hearts #D52F38, Diamonds #2874D0, Clubs #27864A,
+  Spades #7451B8. Around them are dark wood, night blues, candlelight and
+  cream paper. There is no felt green and no casino imagery, per the concept.
+- **The odds** are written in the mist on the window, with a comparison fact
+  under them. Click the fact for another. The title screen writes the game's
+  name there, with drips.
+- **The notebook.** Upgrades and records live in a spiral notebook on the
+  right, on ruled paper with a margin line. Each upgrade is an entry with an
+  icon, its effect now → next, a price tag (gold when you can afford it) and
+  its levels as pips on the ruled line.
+- **On the table.** An exact card gets a gold frame and a star, and a right
+  suit or right rank gets a ring, so shape tells them apart as well as
+  colour. Each card's lock chance is a bar under it. Each row has a paper tag
+  with its suit and how many of its cards are exact. Hovering a card shows
+  its lock and sort chances and what landed there.
 - **Feedback.**
   - Exact cards pop their points, or one total per run at high speed, so the
     pops stay readable.
   - A full suit gets a banner the first time and a short pop after that.
   - Purchases flash, and they shimmer the lock bars they affected.
   - A perfect deck gets confetti, a banner and a win screen the first time.
-  - Purchases you can't afford shake.
+  - Purchases you can't afford shake. Screen shake is off by default.
 - **Font.** A custom bitmap font with three sizes: 5×7 body text, a 3×5 tiny
   face, and doubled large faces made with a fill-only Scale2x so letters
-  never lose pixels. It includes superscript digits, so odds read
-  "1 in 8.07×10⁶⁷".
-- **Weak spots.** The cards are small: 52 slots must fit in 640 px. A
-  zoomed "inspect" view or a two-row layout on tall screens would show off
-  more card art. The panels are text-heavy in the late game.
+  never lose pixels. Large numbers and banners have a soft letterpress
+  shadow, not a heavy outline. Superscript digits cover the few numbers too
+  big to name ("8.07×10⁶⁷").
+- **Weak spots.** There is one scene. Day and night following the real
+  clock, and the cat waking to watch a big deal, are not built yet. The card
+  faces are simple: a rank and one big pip. The notebook is text-heavy in the
+  late game.
 
 ![A perfect deck](docs/screenshots/perfect-deck.png)
 
@@ -319,17 +346,25 @@ The per-deck build layer, like a Balatro run's Jokers (design in
 All sound is synthesised at start-up, so there are no audio files to ship or
 license:
 
-- **15 effects:** deal, land, flip, right suit, right rank, exact (pitched up
+- **16 effects:** deal, land, flip, right suit, right rank, exact (pitched up
   a pentatonic scale with the run), suit done, buy, denied, click, hover,
-  riffle, gather, perfect fanfare, toggle.
+  riffle, gather, perfect fanfare, toggle, and a purr when you stroke the
+  cat.
 - **Music:** a 16-bar loop at 84 BPM, about 46 seconds long.
+- **Rain:** a 16-second loop that plays under the music. It is band-passed
+  hiss with slow swells, a low murmur, about 22 drop taps a second and the
+  odd heavier drop. The ends are cross-faded into each other, so the loop
+  has no seam.
 
 `--export-audio DIR` writes everything as WAV files to check the mix
-outside the game. The checks found no clipping and a seamless loop point.
-The music peaks at −8.3 dB with −23 dB RMS, and the effects sit at about
-−18 dB RMS. A DC offset in the square-wave voice was found and fixed.
-Volumes for music and effects are separate settings. With no audio device
-the game runs silently; this was checked on a machine with no sound card.
+outside the game. The checks found no clipping and seamless loop points.
+The music peaks at −8.6 dB with −23 dB RMS, the rain at −10 dB with −25.5 dB
+RMS, and the effects sit at about −18 dB RMS. A DC offset in the
+square-wave voice was found and fixed. The first rain mix put 73% of its
+energy below 60 Hz, a rumble on big speakers and silence on laptops. The
+low end was cut back so that the hiss carries it. Music, effects and rain
+each have their own volume setting. With no audio device the game runs
+silently; this was checked on a machine with no sound card.
 
 Weak spots: one music track for hours of play. A composer pass and music
 layers that unlock with progress would add a lot.
@@ -361,8 +396,8 @@ What works:
   arrows work at once. Holding an upgrade keeps buying it.
 - **Colour is never the only signal.** Results use symbols (star, suit pip,
   square), suits have glyphs everywhere, and switches say ON or OFF.
-- **Settings:** music and effects volume, full screen, screen shake on or
-  off, and reduced motion. Reduced motion means no flying cards, confetti or
+- **Settings:** music, effects and rain volume, full screen, screen shake on
+  or off, and reduced motion. Reduced motion means no flying cards, confetti or
   shake, with the same pacing, so balance doesn't change.
 - **Saving is safe.** It writes a temporary file and renames it over the
   save, after copying the previous save to `.bak`. Loading clamps every

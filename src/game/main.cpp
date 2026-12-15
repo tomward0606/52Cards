@@ -15,6 +15,7 @@
 #include "menus.hpp"
 #include "palette.hpp"
 #include "raylib.h"
+#include "scene.hpp"
 #include "script.hpp"
 #include "table.hpp"
 #include "ui.hpp"
@@ -45,7 +46,7 @@ void usage() {
         "  --script FILE    run a test script (implies --fixed-dt)\n"
         "  --fixed-dt       advance exactly 1/60 s per frame\n"
         "  --no-audio       don't open an audio device\n"
-        "  --export-audio D write every sound and the music as WAV files into D\n"
+        "  --export-audio D write every sound, the music and the rain as WAV files into D\n"
         "  --version        print the version\n",
         FC_VERSION);
 }
@@ -184,6 +185,7 @@ int main(int argc, char** argv) {
 
     font::load();
     art::load();
+    scene::load();
     if (!opt.noAudio) audio::init();
     app.applyAudio();
     app.loadGame();
@@ -219,7 +221,7 @@ int main(int argc, char** argv) {
         audio::update(dt);
 
         app.canvas.begin();
-        ClearBackground(pal::sky);
+        ClearBackground(pal::sky);  // the desk in shadow
         art::setCardBack(app.game.meta.back);
         if (app.inGame) table.frame(dt);
         else title.frame(dt);
@@ -292,6 +294,7 @@ int main(int argc, char** argv) {
     }
     app.settings.save();
     audio::shutdown();
+    scene::unload();
     art::unload();
     font::unload();
     app.canvas.unload();

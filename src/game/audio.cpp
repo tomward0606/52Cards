@@ -27,12 +27,16 @@ struct Slot {
 };
 
 Slot g_sfx[SfxCount];
-Music g_music{};
-bool g_musicLoaded = false;
-bool g_musicPaused = false;
-std::vector<unsigned char> g_musicWav;  // must outlive the music stream
+// The music and the rain are two looping streams.
+struct Loop {
+    Music music{};
+    std::vector<unsigned char> wav;  // must outlive the stream
+    bool loaded = false, paused = false;
+    float vol = 0.5f, scale = 1.0f;  // setting, and the stream's own level
+};
+Loop g_music, g_rain;
 bool g_ready = false;
-float g_musicVol = 0.5f, g_sfxVol = 0.8f;
+float g_sfxVol = 0.8f;
 
 using Buf = std::vector<float>;
 
@@ -115,6 +119,8 @@ float midiHz(float m) { return 440.0f * std::pow(2.0f, (m - 69.0f) / 12.0f); }
     return w;
 }
 
+std::vector<unsigned char> wavFile(const std::vector<int16_t>& pcm, int r);
+
 Buf makeSfx(Sfx s) {
     Buf b;
     const int r = kRate;
@@ -193,6 +199,28 @@ Buf makeSfx(Sfx s) {
         tone(b, r, 0, 0.03f, 900, 900, Triangle, 0.25f, 0.001f, 2.0f);
         tone(b, r, 0.035f, 0.04f, 1350, 1350, Triangle, 0.25f, 0.001f, 2.0f);
         break;
+    case Purr: {
+        // Two breaths of purring: a soft low rumble that pulses about 25
+        // times a second, breathing out and then, a little quieter, in.
+        Noise rnd;
+        rnd.s = 0x5EED77u;
+        const int n = static_cast<int>(1.6f * r);
+        ensure(b, n);
+        float lp = 0, lp2 = 0;
+        for (int i = 0; i < n; ++i) {
+            const float t = static_cast<float>(i) / r;
+            const bool out = t < 0.8f;
+            const float tt = out ? t : t - 0.9f, len = out ? 0.8f : 0.65f;
+            lp += (rnd.next() - lp) * 0.06f;
+            lp2 += (lp - lp2) * 0.06f;
+            if (tt < 0 || tt > len) continue;
+            const float pulse = std::pow(0.5f + 0.5f * std::sin(tt * kTau * (out ? 26.0f : 23.0f)), 3.0f);
+            const float env = std::sin(3.14159265f * tt / len);
+            const float body = lp2 * 7.0f + 0.3f * std::sin(tt * kTau * (out ? 104.0f : 92.0f));
+            b[static_cast<size_t>(i)] += body * pulse * env * (out ? 0.55f : 0.4f);
+        }
+        break;
+    }
     default: break;
     }
     // A tiny fade-out avoids clicks at the end.
@@ -284,7 +312,66 @@ std::vector<unsigned char> renderMusic() {
         const float v = std::tanh((mel[i] + arp[i] + bass[i] + perc[i]) * 1.1f) * 0.85f;
         pcm[i] = static_cast<int16_t>(std::clamp(v, -1.0f, 1.0f) * 30000.0f);
     }
-    // WAV container.
+    return wavFile(pcm, r);
+}
+
+// Rain on the window, as a seamless 16-second loop: the hiss of rain on the
+// glass and the street, drops tapping the pane, a heavier drip now and then
+// and a low murmur of the city.
+std::vector<unsigned char> renderRain() {
+    const int r = kMusicRate;
+    const float loopSec = 16.0f, fadeSec = 2.0f;
+    const int n = static_cast<int>(loopSec * r), f = static_cast<int>(fadeSec * r);
+    Buf b(static_cast<size_t>(n + f), 0.0f);
+    Noise rnd;
+    rnd.s = 0xC0FFEEu;
+    float lp1 = 0, lp2 = 0, hp = 0, low = 0, low2 = 0, lowHp = 0;
+    for (int i = 0; i < n + f; ++i) {
+        const float t = static_cast<float>(i) / r;
+        const float swell = 0.78f + 0.14f * std::sin(t * kTau / 6.4f) + 0.08f * std::sin(t * kTau / 2.9f + 1.3f);
+        const float w = rnd.next();
+        lp1 += (w - lp1) * 0.42f;
+        lp2 += (lp1 - lp2) * 0.42f;
+        hp += (lp2 - hp) * 0.09f;
+        low += (w - low) * 0.035f;
+        low2 += (low - low2) * 0.035f;
+        lowHp += (low2 - lowHp) * 0.004f;  // nothing below ~15 Hz
+        b[static_cast<size_t>(i)] += (lp2 - hp) * 0.16f * swell + (low2 - lowHp) * 0.45f;
+    }
+    // Drops on the glass: mostly soft taps, now and then a louder one.
+    Noise ev;
+    ev.s = 0xD20Bu;
+    auto u01 = [&] { return 0.5f + 0.5f * ev.next(); };
+    uint32_t seed = 100;
+    for (float t = 0.01f; t < loopSec + fadeSec - 0.1f;) {
+        t += -std::log(std::max(1e-4f, 1.0f - u01())) / 22.0f;
+        const float k = u01();
+        const float amp = 0.012f + 0.07f * k * k * k;
+        const float fq = 1900.0f + 2600.0f * u01();
+        tone(b, r, t, 0.006f + 0.016f * u01(), fq, fq * 0.86f, Sine, amp, 0.0004f, 3.0f);
+        noise(b, r, t, 0.004f, amp * 0.9f, 0.0002f, 2.0f, 0.85f, 0, seed++);
+    }
+    // Heavier drips from the frame above: a little rising "plip".
+    for (float t = 0.4f; t < loopSec + fadeSec - 0.2f;) {
+        t += 0.9f + 2.2f * u01();
+        const float fq = 520.0f + 380.0f * u01();
+        tone(b, r, t, 0.05f, fq, fq * 2.1f, Sine, 0.035f + 0.03f * u01(), 0.001f, 2.5f);
+    }
+    b.resize(static_cast<size_t>(n + f));
+    // Fold the extra end over the start so the loop has no seam.
+    for (int i = 0; i < f; ++i) {
+        const float k = static_cast<float>(i) / f;
+        b[static_cast<size_t>(i)] = b[static_cast<size_t>(i)] * std::sqrt(k) + b[static_cast<size_t>(n + i)] * std::sqrt(1 - k);
+    }
+    std::vector<int16_t> pcm(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i)
+        pcm[static_cast<size_t>(i)] =
+            static_cast<int16_t>(std::clamp(std::tanh(b[static_cast<size_t>(i)] * 2.2f) * 0.9f, -1.0f, 1.0f) * 30000.0f);
+    return wavFile(pcm, r);
+}
+
+// Mono 16-bit PCM in a WAV container.
+std::vector<unsigned char> wavFile(const std::vector<int16_t>& pcm, int r) {
     std::vector<unsigned char> wav(44 + pcm.size() * 2);
     auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&wav[at], &v, 4); };
     auto put16 = [&](size_t at, uint16_t v) { std::memcpy(&wav[at], &v, 2); };
@@ -311,7 +398,7 @@ void init() {
     g_ready = IsAudioDeviceReady();
     if (!g_ready) return;
     const float gaps[SfxCount] = {0.03f, 0.03f, 0.03f, 0.025f, 0.025f, 0.02f, 0.1f, 0.03f,
-                                  0.1f,  0.02f, 0.04f, 0.1f,  0.1f,   0.5f, 0.05f};
+                                  0.1f,  0.02f, 0.04f, 0.1f,  0.1f,   0.5f, 0.05f, 1.2f};
     for (int i = 0; i < SfxCount; ++i) {
         ::Wave w = makeWave(makeSfx(static_cast<Sfx>(i)), kRate, 1.0f);
         Slot& s = g_sfx[i];
@@ -321,22 +408,31 @@ void init() {
         s.minGap = gaps[i];
         s.loaded = true;
     }
-    g_musicWav = renderMusic();
-    g_music = LoadMusicStreamFromMemory(".wav", g_musicWav.data(), static_cast<int>(g_musicWav.size()));
-    g_musicLoaded = IsMusicValid(g_music);
-    if (g_musicLoaded) {
-        g_music.looping = true;
-        PlayMusicStream(g_music);
-        SetMusicVolume(g_music, g_musicVol * 0.8f);
-    }
+    auto start = [](Loop& l, std::vector<unsigned char> wav, float scale) {
+        l.wav = std::move(wav);
+        l.scale = scale;
+        l.music = LoadMusicStreamFromMemory(".wav", l.wav.data(), static_cast<int>(l.wav.size()));
+        l.loaded = IsMusicValid(l.music);
+        if (!l.loaded) return;
+        l.music.looping = true;
+        PlayMusicStream(l.music);
+        SetMusicVolume(l.music, l.vol * l.scale);
+        if (l.vol <= 0) {
+            PauseMusicStream(l.music);
+            l.paused = true;
+        }
+    };
+    start(g_music, renderMusic(), 0.8f);
+    start(g_rain, renderRain(), 0.6f);
 }
 
 void shutdown() {
     if (!g_ready) return;
-    if (g_musicLoaded) {
-        StopMusicStream(g_music);
-        UnloadMusicStream(g_music);
-        g_musicLoaded = false;
+    for (Loop* l : {&g_music, &g_rain}) {
+        if (!l->loaded) continue;
+        StopMusicStream(l->music);
+        UnloadMusicStream(l->music);
+        l->loaded = false;
     }
     for (Slot& s : g_sfx) {
         if (!s.loaded) continue;
@@ -353,7 +449,8 @@ bool ready() { return g_ready; }
 void update(float dt) {
     if (!g_ready) return;
     for (Slot& s : g_sfx) s.cooldown = std::max(0.0f, s.cooldown - dt);
-    if (g_musicLoaded && !g_musicPaused) UpdateMusicStream(g_music);
+    for (Loop* l : {&g_music, &g_rain})
+        if (l->loaded && !l->paused) UpdateMusicStream(l->music);
 }
 
 void play(Sfx id, float gain, float pitch) {
@@ -374,24 +471,29 @@ void playExact(int run) {
     play(Exact, 0.9f, std::pow(2.0f, kSteps[i] / 12.0f));
 }
 
-void setVolumes(float music, float sfx) {
-    g_musicVol = std::clamp(music, 0.0f, 1.0f);
+void setVolumes(float music, float sfx, float rain) {
     g_sfxVol = std::clamp(sfx, 0.0f, 1.0f);
-    if (!g_ready || !g_musicLoaded) return;
-    SetMusicVolume(g_music, g_musicVol * 0.8f);
-    if (g_musicVol <= 0 && !g_musicPaused) {
-        PauseMusicStream(g_music);
-        g_musicPaused = true;
-    } else if (g_musicVol > 0 && g_musicPaused) {
-        ResumeMusicStream(g_music);
-        g_musicPaused = false;
+    g_music.vol = std::clamp(music, 0.0f, 1.0f);
+    g_rain.vol = std::clamp(rain, 0.0f, 1.0f);
+    if (!g_ready) return;
+    for (Loop* l : {&g_music, &g_rain}) {
+        if (!l->loaded) continue;
+        SetMusicVolume(l->music, l->vol * l->scale);
+        if (l->vol <= 0 && !l->paused) {
+            PauseMusicStream(l->music);
+            l->paused = true;
+        } else if (l->vol > 0 && l->paused) {
+            ResumeMusicStream(l->music);
+            l->paused = false;
+        }
     }
 }
 
 bool exportAll(const char* dir) {
     static const char* const kNames[SfxCount] = {"deal",   "land",   "flip",  "suit_hit", "rank_hit",
                                                  "exact",  "suit_done", "buy", "denied",  "click",
-                                                 "hover",  "riffle", "gather", "perfect", "toggle"};
+                                                 "hover",  "riffle", "gather", "perfect", "toggle",
+                                                 "purr"};
     bool ok = true;
     for (int i = 0; i < SfxCount; ++i) {
         ::Wave w = makeWave(makeSfx(static_cast<Sfx>(i)), kRate, 1.0f);
@@ -400,6 +502,8 @@ bool exportAll(const char* dir) {
     }
     std::vector<unsigned char> music = renderMusic();
     ok &= SaveFileData(TextFormat("%s/music.wav", dir), music.data(), static_cast<int>(music.size()));
+    std::vector<unsigned char> rain = renderRain();
+    ok &= SaveFileData(TextFormat("%s/rain.wav", dir), rain.data(), static_cast<int>(rain.size()));
     return ok;
 }
 

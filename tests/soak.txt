@@ -299,6 +299,13 @@ key LEFT
 wait 2
 key RIGHT
 wait 2
+# The rain: down a step and back.
+key DOWN
+wait 2
+key LEFT
+wait 2
+key RIGHT
+wait 2
 # Full screen on and off, screen shake off and on, reduced motion on and off.
 key DOWN
 wait 2

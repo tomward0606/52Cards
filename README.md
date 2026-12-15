@@ -6,6 +6,12 @@ and Spades. Every deal pays for the cards that land in the right place, and
 the points buy upgrades that bend the shuffle until the impossible (1 in
 8.07×10⁶⁷) becomes likely.
 
+You play at a table by a window on a rainy night. The cards flip down onto
+the table in four rows, one per suit, with Hearts at the back and Spades
+nearest you. A candle flickers, the tea steams, and Mochi the cat sleeps
+through all of it. The odds are written in the mist on the glass, and the
+upgrades and records are kept in a notebook beside you.
+
 ![The table mid-game](docs/screenshots/mid-game.png)
 
 It is a native PC game written in C++17 on [raylib](https://www.raylib.com)
@@ -18,7 +24,7 @@ game are in [DESIGN.md](DESIGN.md).
 
 | Input | Action |
 |---|---|
-| Mouse | Click **Shuffle** and the upgrades; hold an upgrade to keep buying; hover over anything for details |
+| Mouse | Click **Shuffle** (or the deck) and the upgrades in the notebook; hold an upgrade to keep buying; hover over anything for details; click the writing on the window for another comparison |
 | Space | Shuffle and deal |
 | 1–8 | Buy suit (1–4) and court-card (5–8) upgrades |
 | 9 / 0 | Quick Hands (deal speed) / Tidy Piles (sorts strays into their suit) |
@@ -30,7 +36,7 @@ game are in [DESIGN.md](DESIGN.md).
 | Gamepad | Stick/D-pad to move, A select, B back, X shuffle, Y Auto-Deal, LB stickers, Start menu |
 
 **Stickers** bend the rules for one deck. A pack shows three; keep one
-and stick it on a slot of the row. A Magnet helps the card under it and its
+and stick it on a card's place on the table. A Magnet helps the card under it and its
 neighbours, a Spotlight multiplies an exact card's points, and Rainbow
 doubles a deal that lands cards in every suit. Some care where they sit and
 some work from anywhere. You start with 3 spots and can have up to 8.
@@ -207,7 +213,7 @@ cmake --build build/asan && ctest --test-dir build/asan --output-on-failure
 | `--fixed-dt` | Advance exactly 1/60 s per frame |
 | `--script FILE` | Drive the game from a script (implies `--fixed-dt`); the commands are listed in `src/game/script.hpp` |
 | `--no-audio` | Don't open an audio device |
-| `--export-audio DIR` | Write every sound effect and the music loop as WAV files |
+| `--export-audio DIR` | Write every sound effect, the music loop and the rain loop as WAV files |
 
 Scripts click, press keys, set up game states, check them (`expect ...`) and
 take screenshots (`shot file.png 2`). The game tests and the screenshots in
@@ -229,12 +235,20 @@ example `--set suitCostGrowth=1.8`. The names are the fields of `Balance` in
 **Icon.** `tools/make_icon.py` (needs Pillow) redraws the 16×16 pixel icon
 into `assets/` as .ico, .icns and .png.
 
+**Cat.** `tools/make_cat.py` (needs Pillow) draws the sleeping cat's four
+breathing frames and writes them into `src/game/cat_frames.inc`, with a
+preview image:
+
+```bash
+python3 tools/make_cat.py cat-preview.png src/game/cat_frames.inc
+```
+
 ## Layout
 
 ```
 src/core/      rules, shuffle, scoring, prices, saves: plain C++, no graphics
 src/game/      the game: screens, rendering, UI, sound, input (uses raylib)
-tools/         balance simulator, icon generator
+tools/         balance simulator, icon and cat generators
 tests/         unit tests and game scripts
 assets/        icons, Windows resource, Linux .desktop file, player README
 cmake/         MinGW-w64 toolchain file

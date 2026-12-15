@@ -1,5 +1,5 @@
-// Sound: every effect and the music loop are synthesised at start-up, so the
-// game ships with no audio files. If no audio device exists, all calls are
+// Sound: every effect, the music loop and the rain on the window are
+// synthesised at start-up, so the game ships with no audio files. If no audio device exists, all calls are
 // silently ignored.
 #pragma once
 
@@ -21,6 +21,7 @@ enum Sfx {
     Gather,     // cards swept back to the deck
     Perfect,    // the perfect deck fanfare
     Toggle,     // a switch flipped
+    Purr,       // the cat, stroked
     SfxCount
 };
 
@@ -31,7 +32,7 @@ bool ready();
 
 void play(Sfx s, float gain = 1.0f, float pitch = 1.0f);
 void playExact(int run);  // climbs a pentatonic scale as a run of exact cards grows
-void setVolumes(float music, float sfx);  // 0..1 each
+void setVolumes(float music, float sfx, float rain);  // 0..1 each
 
 // Writes every effect and the music loop as WAV files into `dir`, to check
 // the mix outside the game. Works without an audio device.

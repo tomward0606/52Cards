@@ -40,7 +40,9 @@ void App::resetGame() {
     game.hints = hints;  // tutorial hints already seen stay seen
 }
 
-void App::applyAudio() const { audio::setVolumes(settings.music / 10.0f, settings.sfx / 10.0f); }
+void App::applyAudio() const {
+    audio::setVolumes(settings.music / 10.0f, settings.sfx / 10.0f, settings.rain / 10.0f);
+}
 
 void App::setFullscreen(bool on) {
     // Borderless full-screen keeps the desktop resolution: instant to switch

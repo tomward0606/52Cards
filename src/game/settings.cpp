@@ -21,6 +21,7 @@ void Settings::load() {
     fullscreen = geti("fullscreen", fullscreen) != 0;
     music = std::clamp(geti("music", music), 0, 10);
     sfx = std::clamp(geti("sfx", sfx), 0, 10);
+    rain = std::clamp(geti("rain", rain), 0, 10);
     shake = geti("shake", shake) != 0;
     reducedMotion = geti("reducedMotion", reducedMotion) != 0;
 }
@@ -30,6 +31,7 @@ void Settings::save() const {
     s += "fullscreen=" + std::to_string(fullscreen ? 1 : 0) + "\n";
     s += "music=" + std::to_string(music) + "\n";
     s += "sfx=" + std::to_string(sfx) + "\n";
+    s += "rain=" + std::to_string(rain) + "\n";
     s += "shake=" + std::to_string(shake ? 1 : 0) + "\n";
     s += "reducedMotion=" + std::to_string(reducedMotion ? 1 : 0) + "\n";
     fc::writeTextFileAtomic(fc::dataDir() / kFile, s);

@@ -368,9 +368,17 @@ void drawShadow(const std::string& text, int x, int y, Color c, Color shadow, Fa
 }
 
 void drawOutline(const std::string& text, int x, int y, Color c, Color outline, Face f) {
-    for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx)
-            if (dx || dy) draw(text, x + dx, y + dy, outline, f);
+    // A soft letterpress drop rather than a full outline: a chunky shadow down
+    // and to the right, and a faint edge on the other sides so light text
+    // still reads on light paper.
+    const int o = (f == Huge) ? 2 : 1;
+    const Color edge{outline.r, outline.g, outline.b, static_cast<unsigned char>(outline.a * 0.35f)};
+    draw(text, x - 1, y, edge, f);
+    draw(text, x, y - 1, edge, f);
+    draw(text, x + o, y, outline, f);
+    draw(text, x, y + o, outline, f);
+    draw(text, x + o, y + o, outline, f);
+    draw(text, x + o, y + o + 1, Color{outline.r, outline.g, outline.b, static_cast<unsigned char>(outline.a * 0.4f)}, f);
     draw(text, x, y, c, f);
 }
 
