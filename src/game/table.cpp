@@ -37,10 +37,15 @@ Color upgradeColor(int u) {
     if (fc::isSuitUpgrade(u)) return pal::suit(u);
     if (fc::isRankUpgrade(u)) return pal::goldDark;
     if (u == fc::kSpeed) return pal::skyDeep;
+    if (u == fc::kSort) return pal::goldDark;
     return pal::clubs;
 }
 
-std::string keyName(int u) { return u == fc::kAuto ? "0" : std::to_string(u + 1); }
+// Number keys 1-9 and 0 buy upgrades 0-9 in order (0 is Tidy Piles); A is Auto-Deal.
+std::string keyName(int u) {
+    if (u == fc::kAuto) return "A";
+    return u == 9 ? "0" : std::to_string(u + 1);
+}
 
 std::string fixed1(double v) {
     char b[32];
@@ -170,7 +175,7 @@ void TableScreen::handleKeys() {
     }
     if (g_in.autoToggle) {
         if (app_.game.lv[fc::kAuto] > 0) setAuto(!app_.game.autoDeal);
-        else audio::play(audio::Denied);
+        else tryBuy(fc::kAuto);
     }
     if (g_in.buyKey >= 0 && g_in.buyKey < fc::kUpgradeCount) {
         const int u = g_in.buyKey;
@@ -265,7 +270,7 @@ void TableScreen::tryBuy(int u) {
     // Show what the upgrade touched: the cards it helps shimmer.
     for (int p = 0; p < fc::kCards; ++p) {
         const bool hit = (fc::isSuitUpgrade(u) && fc::suitOf(p) == u) ||
-                         (fc::isRankUpgrade(u) && fc::rankOf(p) == fc::rankForUpgrade(u));
+                         (fc::isRankUpgrade(u) && fc::rankOf(p) == fc::rankForUpgrade(u)) || u == fc::kSort;
         if (hit) shimmer_[p] = 1.0f;
     }
     // And how much closer the perfect deck is.
@@ -682,12 +687,32 @@ void TableScreen::drawControls() {
     // Auto-deal switch (once bought).
     const ui::Rect& a = L.autoSw;
     if (g.lv[fc::kAuto] == 0) {
-        const std::string text = fc::blockedByRule(g, fc::kAuto)
-                                     ? std::string("No Auto-Deal")
-                                     : "Auto-Deal: " + fc::wholeNumber(fc::priceOf(g, fc::kAuto));
-        font::drawCentered(text, a.cx(), a.y + 4, pal::onSkyMuted);
-        ui::tipArea(a, {{"Auto-Deal", pal::ink},
-                        {"Buy it in the Dealer panel to have the deck shuffle and deal by itself.", pal::ink2}});
+        if (fc::blockedByRule(g, fc::kAuto)) {
+            font::drawCentered("No Auto-Deal", a.cx(), a.y + 4, pal::onSkyMuted);
+            ui::tipArea(a, {{"Auto-Deal", pal::ink},
+                            {std::string("House Rule ") + fc::ruleName(g.meta.rule) + ": " + fc::ruleText(g.meta.rule),
+                             pal::hearts}});
+            return;
+        }
+        // Not owned yet: this is the button that buys it.
+        const double cost = fc::priceOf(g, fc::kAuto);
+        const bool afford = g.points >= cost;
+        const ui::State bs = ui::item(kIdUpgrade + fc::kAuto, a);
+        if (bs.clicked) tryBuy(fc::kAuto);
+        const int shakeX =
+            denied_[fc::kAuto] > 0
+                ? static_cast<int>(std::lround(std::sin(denied_[fc::kAuto] * 30.0f) * 2 * denied_[fc::kAuto]))
+                : 0;
+        const int boff = art::button(a.x + shakeX, a.y, a.w, a.h, afford ? art::ButtonStyle::Gold : art::ButtonStyle::Disabled,
+                                     bs.hover || bs.focused, bs.down);
+        if (!afford && cost > 0)
+            art::rect(a.x + shakeX + 2, a.y + a.h - 3, static_cast<int>((a.w - 4) * std::clamp(g.points / cost, 0.0, 1.0)),
+                      1, pal::goldDark);
+        font::drawCentered("Auto-Deal " + fc::shortNumber(cost), a.cx() + shakeX, a.y + 4 + boff,
+                           afford ? pal::ink : pal::disabledText);
+        if (flash_[fc::kAuto] > 0) art::rect(a.x, a.y, a.w, a.h, pal::alpha(pal::goldLight, flash_[fc::kAuto]));
+        if (bs.focused) widget::focusRing(a);
+        upgradeTip(fc::kAuto);
         return;
     }
     const ui::State as = ui::item(kIdAuto, a);
@@ -841,7 +866,7 @@ void TableScreen::drawPanels() {
     for (int k = 0; k < 4; ++k) drawUpgrade(fc::kHearts + k, L.panelX[0] + 2, ey + k * kEntryH, L.panelW - 4);
     for (int k = 0; k < 4; ++k) drawUpgrade(fc::kJacks + k, L.panelX[1] + 2, ey + k * kEntryH, L.panelW - 4);
     drawUpgrade(fc::kSpeed, L.panelX[2] + 2, ey, L.panelW - 4);
-    drawUpgrade(fc::kAuto, L.panelX[2] + 2, ey + kEntryH, L.panelW - 4);
+    drawUpgrade(fc::kSort, L.panelX[2] + 2, ey + kEntryH, L.panelW - 4);
     const int ry = ey + 2 * kEntryH + 2;
     drawRecords(L.panelX[2] + 2, ry, L.panelW - 4, L.panelY + L.panelH - ry - 3);
 }
@@ -861,6 +886,14 @@ void TableScreen::drawUpgradeIcon(int u, int x, int y) {
         art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
         font::draw("\xC2\xBB", x + 6, y + 6, pal::white);
         font::draw("\xC2\xBB", x + 3, y + 6, pal::alpha(pal::white, 0.5f));
+    } else if (u == fc::kSort) {
+        // Four little piles, one per suit.
+        art::box(x, y, 18, 18, pal::paper, pal::ink);
+        for (int k = 0; k < 4; ++k) {
+            const int px = x + 2 + k * 4, h = 6 + (k % 2) * 2;
+            art::rect(px, y + 15 - h, 3, h, pal::suit(k));
+            art::rect(px, y + 15 - h, 3, 1, pal::alpha(pal::white, 0.4f));
+        }
     } else {
         art::box(x, y, 18, 18, pal::clubs, pal::ink);
         art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
@@ -915,6 +948,10 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
         fx.push_back({"Deal ", pal::muted});
         now(fc::secondsText(fc::dealTiming(lv).dealSeconds()));
         if (!maxed) next(fc::secondsText(fc::dealTiming(lv + 1).dealSeconds()));
+    } else if (u == fc::kSort) {
+        fx.push_back({"Pull ", pal::muted});
+        now(pct(fc::suitSort(lv)));
+        if (!maxed) next(pct(fc::suitSort(lv + 1)));
     } else {
         fx.push_back({ownedAuto ? (g.autoDeal ? "Dealing by itself" : "Switched off") : "Deals by itself", pal::muted});
     }
@@ -1034,13 +1071,10 @@ void TableScreen::upgradeTip(int u) {
     if (fc::isSuitUpgrade(u)) {
         const std::string name = fc::suitName(u);
         t.push_back({std::string(kSuitGlyph[u]) + " " + name + lvText, pal::suit(u)});
-        t.push_back({"All 13 " + name + " snap into their own slot more often. Strays get pulled into the " + name +
-                         " section.",
-                     pal::ink2});
+        t.push_back({"All 13 " + name + " snap into their exact slot more often.", pal::ink2});
+        t.push_back({"Every suit needs its own: a suit can find its section by luck, but never its order.", pal::muted});
         t.push_back({"", pal::ink});
         t.push_back({"Lock: " + pct(fc::suitLock(lv)) + (maxed ? "" : kArrow + pct(fc::suitLock(lv + 1))), pal::ink});
-        t.push_back({"Pull to section: " + pct(fc::suitSort(lv)) + (maxed ? "" : kArrow + pct(fc::suitSort(lv + 1))),
-                     pal::ink});
     } else if (fc::isRankUpgrade(u)) {
         const int r = fc::rankForUpgrade(u);
         t.push_back({std::string(fc::rankPlural(r)) + lvText, pal::goldDark});
@@ -1072,6 +1106,14 @@ void TableScreen::upgradeTip(int u) {
                              fc::shortNumber(std::round(perMinB)),
                          pal::ink});
         }
+    } else if (u == fc::kSort) {
+        t.push_back({std::string("Tidy Piles") + lvText, pal::goldDark});
+        t.push_back({"Cards that don't lock get pulled into their own suit's section, for every suit.", pal::ink2});
+        t.push_back({"The sections share the row: once three suits are home, the last pile fills itself.",
+                     pal::muted});
+        t.push_back({"", pal::ink});
+        t.push_back({"Pull to section: " + pct(fc::suitSort(lv)) + (maxed ? "" : kArrow + pct(fc::suitSort(lv + 1))),
+                     pal::ink});
     } else {
         t.push_back({"Auto-Deal", pal::clubs});
         t.push_back({"Shuffles and deals again by itself after every deal.", pal::ink2});
@@ -1173,9 +1215,10 @@ std::string TableScreen::hint() const {
     if (!boughtAny) return "Stars in a row multiply: the 5th star in a run scores 50.";
     if (g.lv[fc::kSpeed] == 0 && g.stats.deals >= 3) return "Quick Hands deals faster: more deals, more points.";
     if (g.lv[fc::kAuto] == 0 && fc::canAfford(g, fc::kAuto))
-        return "Auto-Deal is affordable: it keeps shuffling for you.";
+        return "Auto-Deal is affordable: click it under SHUFFLE, or press A.";
     if (courtSum == 0 && suitMax >= 3) return "Court upgrades stack with suits: a Queen of Hearts gets both.";
     if (g.lv[fc::kAuto] > 0 && !g.autoDeal) return "Auto-Deal is off. Press A to switch it on.";
+    if (g.lv[fc::kSort] == 0 && suitMax >= 4) return "Tidy Piles pulls stray cards into their own suit's section.";
     if (suitMax == 0 && courtSum == 0)
         return "Save up for a suit upgrade: all 13 of its cards land in place more often.";
     if (fc::canSeal(g) && fc::sealBonus(g) < 10 && static_cast<int>(app_.clock / 14.0) % 2 == 0)

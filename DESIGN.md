@@ -95,6 +95,11 @@ hours:
 - **Quick Hands**, the concept's speed upgrade, as 15 levels. The gap between
   cards falls from 0.18 s to 0.008 s, so a whole deal takes about 0.8 s at
   the top level instead of 11 s.
+- **Tidy Piles**, one sorting track shared by all suits (20 levels). Each suit
+  upgrade only locks its own cards in their exact place. The four suit
+  sections share the row, so once three suits are home the last section
+  fills by elimination; a per-suit sort would make the fourth suit's upgrade
+  feel wasted. See [docs/REDESIGN.md](docs/REDESIGN.md) §4.
 - **Records**: best deal, best run, full suits, perfect decks, and a
   sparkline of recent deals.
 
@@ -109,7 +114,8 @@ three stages:
    same card, as the concept asks. Number cards (2–10) only have the suit
    lock.
 2. **Sort.** Each card that didn't lock is pulled into a random free slot in
-   its own suit's section, with that suit's *sort chance*. A section always
+   its own suit's section, with the *sort chance* from Tidy Piles (the same
+   for every suit). A section always
    has exactly as many free slots as its suit has loose cards, so a sorted
    card always fits.
 3. **Shuffle.** The remaining cards are shuffled fairly into the remaining
@@ -160,7 +166,7 @@ three jobs:
 The odds readout is the game's main motivator. It starts at **1 in
 8.07×10⁶⁷**, with an expected wait of 2.6×10⁶⁰ years, and ends at **15%**.
 A log-scale bar shows the distance travelled, and every upgrade tooltip
-shows the odds before and after. With all suits at level L and the court
+shows the odds before and after. With all suits and Tidy Piles at level L and the court
 cards at the same share of their maximum:
 
 | Suit level | Lock | Sort | Court lock | Perfect deal | Exact cards per deal | Points per deal |
@@ -181,13 +187,14 @@ exciting stretch of the game.
 
 ### 3.5 Economy
 
-- **Suits**: 20 levels each. Prices start at 60 and grow ×1.7 per level, so
-  the last level costs 1.4 million.
+- **Suits**: 20 levels each. Prices start at 60 and grow ×1.68 per level, so
+  the last level costs 1.1 million.
+- **Tidy Piles**: 20 levels, from 50, ×1.55 per level (207,000 for the last).
 - **Court cards**: 15 levels each, from 180, ×1.7 per level (300,000 for the
   last).
 - **Quick Hands**: 15 levels, from 20, ×2 per level (330,000 for the last).
 - **Auto-Deal**: 500, bought once.
-- **Everything maxed**: 17.3 million points in total.
+- **Everything maxed**: 15.5 million points in total.
 
 Prices are shown truncated, never rounded up, so a button never looks
 affordable before it is.
@@ -199,27 +206,27 @@ time each deal takes at its speed level. Results from 200 runs each:
 
 | Milestone | Value-seeking player | Cheapest-first player |
 |---|---|---|
-| Auto-Deal bought | 5:21 | 8:30 |
-| Odds reach 1 in 10²⁰ | 12:43 | 13:05 |
-| First full suit in one deal | 31:34 | 34:10 |
-| Odds reach 1 in 10⁵ | 1:04:31 | 1:11:30 |
-| Odds reach 1% | 2:00:18 | 2:16:44 |
-| **First perfect deck (median)** | **1:40:41** (10%: 1:26:47, 90%: 1:50:58) | **1:51:51** (1:34:59–2:05:54) |
-| Purchases before it | 136 | 139 |
-| Mean wait between purchases (early / middle / late) | 0:18 / 1:07 / 2:03 | 0:20 / 1:13 / 2:21 |
-| Longest wait between purchases | 4:45 (worst run 8:09) | 3:07 (worst run 3:57) |
+| Auto-Deal bought | 5:52 | 9:37 |
+| Odds reach 1 in 10²⁰ | 13:23 | 14:25 |
+| First full suit in one deal | 32:04 | 36:06 |
+| Odds reach 1 in 10⁵ | 1:02:08 | 1:13:06 |
+| Odds reach 1% | 1:50:40 | after the first perfect deck |
+| **First perfect deck (median)** | **1:35:04** (10%: 1:20:02, 90%: 1:46:00) | **1:52:50** (1:34:05–2:06:13) |
+| Purchases before it | 153 | 158 |
+| Mean wait between purchases (early / middle / late) | 0:16 / 0:52 / 1:37 | 0:18 / 1:02 / 1:58 |
+| Longest wait between purchases | 4:00 (worst run 7:11) | 2:25 (worst run 2:54) |
 
 A perfect deck usually arrives *before* the odds reach 1%. With auto-deal at
 top speed the game deals about 50 decks a minute. Even 1-in-1,000 odds then
 give a perfect deck about every 20 minutes, and the odds keep improving
-while the player waits. About 1 h 40 min is a good length for a first "win" in
+while the player waits. About 1 h 35 min is a good length for a first "win" in
 an incremental game. It is long enough to feel earned and short enough to
 finish in an evening.
 
-Weak spot: late-game waits of 2 minutes on average and 5 minutes at worst
+Weak spot: late-game waits of 1–2 minutes on average and 4 minutes at worst
 are fine with auto-deal running, but they feel long if the player is
-watching. The usual remedies are a cheaper intermediate upgrade (for example
-a one-off "+1 sort chance" item) or offline progress (§3.7).
+watching. Splitting out Tidy Piles shortened them (it adds a cheaper
+purchase track); offline progress (§3.7) would help further.
 
 ### 3.7 What is missing as a game
 
@@ -245,8 +252,9 @@ a one-off "+1 sort chance" item) or offline progress (§3.7).
   52! has exactly 12 trailing zeros, because ⌊52/5⌋ + ⌊52/25⌋ = 12. The
   concept's other figures are right: ≈8.066×10⁶⁷ arrangements, and ≈2.56×10⁶⁰
   years at one shuffle a second. The game uses those figures.
-- "Number cards get no rank upgrade" is kept. This is why suit sorting
-  exists: without it, the 36 number cards could only improve by locking.
+- "Number cards get no rank upgrade" is kept. This is why sorting (Tidy
+  Piles) exists: without it, the 36 number cards could only improve by
+  locking.
 
 ## 4. Visual design
 

@@ -26,7 +26,8 @@ CONTROLS
   Space        Shuffle and deal
   1 - 8        Buy suit upgrades (1-4) and court-card upgrades (5-8)
   9            Buy Quick Hands (faster dealing)
-  0 or A       Buy Auto-Deal, then switch it on and off
+  0            Buy Tidy Piles (stray cards join their own suit)
+  A            Buy Auto-Deal, then switch it on and off
   Arrows, Tab  Move between buttons; Enter selects
   Esc          Menu (Esc again or Backspace goes back)
   F11          Full screen (Alt+Enter works too)

@@ -94,6 +94,7 @@ void TitleScreen::frame(float dt) {
         if (wait_ <= 0) {
             fc::Levels lv{};
             for (int u = fc::kHearts; u <= fc::kSpades; ++u) lv[u] = 13;
+            lv[fc::kSort] = 13;
             for (int u = fc::kJacks; u <= fc::kAces; ++u) lv[u] = 10;
             const fc::Arrangement at = fc::generateDeal(lv, rng_);
             deal_ = fc::scoreDeal(at);
@@ -344,12 +345,13 @@ void helpMenu(App& app) {
         {"Right suit only: 1 point.  Right rank only: 3 points.", pal::ink},
         {"A whole suit exact in one deal: +400.", pal::ink},
         {"", pal::ink},
-        {"Upgrades bias the shuffle. A suit upgrade helps all 13 cards of that suit; a court upgrade helps the "
-         "J, Q, K or A of every suit and stacks with suits. Quick Hands deals faster and Auto-Deal keeps going "
-         "for you. Hover anything to see the numbers.",
+        {"Upgrades bias the shuffle. A suit upgrade locks the 13 cards of that suit into their exact place; a "
+         "court upgrade helps the J, Q, K or A of every suit and stacks with suits. Tidy Piles pulls stray cards "
+         "into their own suit's section. Quick Hands deals faster and Auto-Deal keeps going for you. Hover "
+         "anything to see the numbers.",
          pal::ink2},
         {"", pal::ink},
-        {"Keys: Space shuffle, A auto-deal, 1-9 and 0 buy, Esc menu, F11 full screen.", pal::muted},
+        {"Keys: Space shuffle, 1-9 and 0 buy, A buys or switches Auto-Deal, Esc menu, F11 full screen.", pal::muted},
         {"Gamepad: X shuffle, Y auto-deal, A select, B back, Start menu.", pal::muted},
     };
     std::vector<Line> wrapped;

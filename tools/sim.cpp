@@ -187,7 +187,9 @@ bool setBalance(const std::string& kv) {
         {"suitPoints", &b.suitPoints, nullptr},       {"rankPoints", &b.rankPoints, nullptr},
         {"exactPoints", &b.exactPoints, nullptr},     {"suitBonus", &b.suitBonus, nullptr},
         {"suitMax", nullptr, &b.suitMax},             {"suitLockTop", &b.suitLockTop, nullptr},
-        {"suitLockShape", &b.suitLockShape, nullptr}, {"suitSortTop", &b.suitSortTop, nullptr},
+        {"suitLockShape", &b.suitLockShape, nullptr}, {"sortTop", &b.sortTop, nullptr},
+        {"sortMax", nullptr, &b.sortMax},             {"sortCostBase", &b.sortCostBase, nullptr},
+        {"sortCostGrowth", &b.sortCostGrowth, nullptr},
         {"suitCostBase", &b.suitCostBase, nullptr},   {"suitCostGrowth", &b.suitCostGrowth, nullptr},
         {"rankMax", nullptr, &b.rankMax},             {"rankLockTop", &b.rankLockTop, nullptr},
         {"rankLockShape", &b.rankLockShape, nullptr}, {"rankCostBase", &b.rankCostBase, nullptr},
@@ -240,6 +242,7 @@ int main(int argc, char** argv) {
         for (int L = 0; L <= balance().suitMax; ++L) {
             Levels lv{};
             for (int u = kHearts; u <= kSpades; ++u) lv[u] = L;
+            lv[kSort] = L * balance().sortMax / balance().suitMax;
             for (int u = kJacks; u <= kAces; ++u) lv[u] = L * balance().rankMax / balance().suitMax;
             Rng rng(9);
             const DealOdds odds = dealOdds(lv);
@@ -250,7 +253,7 @@ int main(int argc, char** argv) {
                 pts += r.total;
             }
             std::printf("%3d  %-5s  %-5s  %-5s  %-14s  %5.1f  %s\n", L, percentText(suitLock(L)).c_str(),
-                        percentText(suitSort(L)).c_str(), percentText(rankLock(lv[kJacks])).c_str(),
+                        percentText(suitSort(lv[kSort])).c_str(), percentText(rankLock(lv[kJacks])).c_str(),
                         oddsPlain(perfectProbability(lv)).c_str(), exact / 2000, shortNumber(pts / 2000).c_str());
         }
         return 0;

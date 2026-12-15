@@ -8,7 +8,7 @@
 
 namespace fc {
 
-constexpr int kSaveVersion = 2;  // 2: endgame (meta.*)
+constexpr int kSaveVersion = 3;  // 2: endgame (meta.*); 3: Tidy Piles (level.sort)
 
 std::string serializeGame(const GameState& s);
 // Unknown keys are ignored and missing keys keep their defaults, so older and

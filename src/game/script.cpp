@@ -32,7 +32,7 @@ int keyCode(const std::string& n) {
 
 int upgradeByName(const std::string& n) {
     static const char* const kNames[fc::kUpgradeCount] = {"hearts", "diamonds", "clubs", "spades", "jacks",
-                                                          "queens", "kings",    "aces",  "speed",  "auto"};
+                                                          "queens", "kings",    "aces",  "speed",  "sort", "auto"};
     for (int u = 0; u < fc::kUpgradeCount; ++u)
         if (n == kNames[u]) return u;
     return -1;

@@ -8,7 +8,7 @@
 //   shot FILE [S]     save the canvas as a PNG, scaled up S times (default 1)
 //   window W H        resize the window
 //   points N          set the points
-//   level NAME N      set an upgrade level (hearts ... aces, speed, auto)
+//   level NAME N      set an upgrade level (hearts ... aces, speed, sort, auto)
 //   auto on|off       switch auto-deal
 //   deal              start a deal
 //   finish            finish the current deal at once

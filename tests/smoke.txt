@@ -19,12 +19,15 @@ points 100
 click 530 235
 wait 5
 expect level speed 1
-# Keys: 9 buys Quick Hands again, 0 buys Auto-Deal (which switches it on).
+# Keys: 9 buys Quick Hands again, 0 buys Tidy Piles, A buys Auto-Deal (which switches it on).
 points 1000
 key 9
 wait 2
 expect level speed 2
 key 0
+wait 2
+expect level sort 1
+key A
 wait 2
 expect level auto 1
 expect auto on

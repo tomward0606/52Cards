@@ -15,7 +15,7 @@ const char* const kRankPlurals[kRanks] = {"Twos", "Threes", "Fours", "Fives", "S
 const char* const kSuitNames[kSuits] = {"Hearts", "Diamonds", "Clubs", "Spades"};
 const char* const kSuitSingular[kSuits] = {"Heart", "Diamond", "Club", "Spade"};
 const char* const kUpgradeNames[kUpgradeCount] = {"Hearts", "Diamonds", "Clubs", "Spades", "Jacks",
-                                                  "Queens", "Kings", "Aces", "Quick Hands", "Auto-Deal"};
+                                                  "Queens", "Kings", "Aces", "Quick Hands", "Tidy Piles", "Auto-Deal"};
 
 double factorial(int n) {
     static const auto table = [] {
@@ -64,6 +64,7 @@ int maxLevel(int u) {
     if (isSuitUpgrade(u)) return b.suitMax;
     if (isRankUpgrade(u)) return b.rankMax;
     if (u == kSpeed) return b.speedMax;
+    if (u == kSort) return b.sortMax;
     return 1;  // kAuto
 }
 
@@ -72,6 +73,7 @@ double upgradeCost(int u, int level) {
     if (isSuitUpgrade(u)) return tidy(b.suitCostBase * std::pow(b.suitCostGrowth, level));
     if (isRankUpgrade(u)) return tidy(b.rankCostBase * std::pow(b.rankCostGrowth, level));
     if (u == kSpeed) return tidy(b.speedCostBase * std::pow(b.speedCostGrowth, level));
+    if (u == kSort) return tidy(b.sortCostBase * std::pow(b.sortCostGrowth, level));
     return b.autoCost;
 }
 
@@ -82,7 +84,7 @@ double suitLock(int level) {
 
 double suitSort(int level) {
     const Balance& b = balance();
-    return curve(level, b.suitMax, b.suitSortTop, 1.0);
+    return curve(level, b.sortMax, b.sortTop, 1.0);
 }
 
 double rankLock(int level) {
@@ -98,7 +100,7 @@ double lockChance(const Levels& lv, int card) {
     return 1.0 - (1.0 - s) * (1.0 - r);
 }
 
-double sortChance(const Levels& lv, int suit) { return suitSort(lv[suit]); }
+double sortChance(const Levels& lv, int) { return suitSort(lv[kSort]); }
 
 DealTiming dealTiming(int speedLevel) {
     const Balance& b = balance();

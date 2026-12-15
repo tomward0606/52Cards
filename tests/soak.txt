@@ -104,7 +104,7 @@ wait 2
 key 9
 wait 2
 expect level speed 15
-key 0
+key A
 wait 2
 expect auto on
 

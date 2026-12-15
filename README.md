@@ -21,7 +21,8 @@ game are in [DESIGN.md](DESIGN.md).
 | Mouse | Click **Shuffle** and the upgrades; hold an upgrade to keep buying; hover over anything for details |
 | Space | Shuffle and deal |
 | 1–8 | Buy suit (1–4) and court-card (5–8) upgrades |
-| 9 / 0 | Quick Hands (deal speed) / Auto-Deal (buy, then toggle; **A** toggles too) |
+| 9 / 0 | Quick Hands (deal speed) / Tidy Piles (sorts strays into their suit) |
+| A | Auto-Deal: buy it, then switch it on and off |
 | Arrows, Tab, Enter | Move between buttons and press them |
 | Esc / Backspace | Menu / back |
 | F11 or Alt+Enter | Full screen |

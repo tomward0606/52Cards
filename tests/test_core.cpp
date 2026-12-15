@@ -40,6 +40,7 @@ static Levels allSuits(int suitLv, int rankLv) {
     Levels lv{};
     for (int u = kHearts; u <= kSpades; ++u) lv[u] = suitLv;
     for (int u = kJacks; u <= kAces; ++u) lv[u] = rankLv;
+    lv[kSort] = suitLv;  // Tidy Piles moves with the suits in these tests
     return lv;
 }
 
@@ -101,6 +102,39 @@ static void testStacking() {
     CHECK(lockChance(allSuits(25, 20), 51) > lockChance(allSuits(25, 20), 0));
 }
 
+static void testTidyPiles() {
+    // Sorting is one track for all suits; suit levels only lock.
+    Levels lv{};
+    lv[kHearts] = 20;
+    CHECK(sortChance(lv, kHearts) == 0 && sortChance(lv, kSpades) == 0);
+    CHECK(lockChance(lv, 0) > 0.8 && lockChance(lv, 13) == 0);
+    lv[kSort] = 20;
+    for (int s = 0; s < kSuits; ++s) CHECK(std::fabs(sortChance(lv, s) - balance().sortTop) < 1e-12);
+    CHECK(maxLevel(kSort) == balance().sortMax && upgradeCost(kSort, 0) == balance().sortCostBase);
+    CHECK(std::string(upgradeName(kSort)) == "Tidy Piles");
+
+    // Sorting alone never puts a card in its exact place more than chance,
+    // but it fills sections: with every stray sorted, each card is in its suit's section.
+    Levels piles{};
+    piles[kSort] = 20;
+    Balance saved = balance();
+    balance().sortTop = 1.0;
+    Rng rng(21);
+    for (int i = 0; i < 200; ++i) {
+        const Arrangement at = generateDeal(piles, rng);
+        int inSection = 0;
+        for (int p = 0; p < kCards; ++p) inSection += suitOf(at[p]) == suitOf(p);
+        CHECK(inSection == kCards);
+    }
+    balance() = saved;
+
+    // The odds need every suit: three suits and Tidy Piles maxed leave the
+    // fourth suit far from done.
+    Levels three = allSuits(20, 15);
+    three[kSpades] = 0;
+    CHECK(perfectProbability(three) < 1e-6 && perfectProbability(allSuits(20, 15)) > 0.15);
+}
+
 static void testUpgradesBiasTheDeal() {
     Rng rng(3);
     double before = 0, after = 0;
@@ -133,7 +167,7 @@ static void testPerfectProbabilityBaseline() {
 static void checkFormulaAgainstDeals(double lockTop, double sortTop, int suitLv, int rankLv, uint64_t seed) {
     Balance saved = balance();
     if (lockTop >= 0) balance().suitLockTop = lockTop;
-    if (sortTop >= 0) balance().suitSortTop = sortTop;
+    if (sortTop >= 0) balance().sortTop = sortTop;
     const Levels lv = allSuits(suitLv, rankLv);
     const double p = perfectProbability(lv);
     Rng rng(seed);
@@ -143,7 +177,7 @@ static void checkFormulaAgainstDeals(double lockTop, double sortTop, int suitLv,
     const double measured = static_cast<double>(hits) / n;
     const double sigma = std::sqrt(p * (1 - p) / n);
     std::printf("  formula %.5f  measured %.5f  (lock top %.2f, sort top %.2f, levels %d/%d)\n", p, measured,
-                balance().suitLockTop, balance().suitSortTop, suitLv, rankLv);
+                balance().suitLockTop, balance().sortTop, suitLv, rankLv);
     CHECK(std::fabs(measured - p) < 4.5 * sigma + 1e-6);
     balance() = saved;
 }
@@ -442,6 +476,17 @@ static void testMetaSave() {
     CHECK(old.points == 42 && old.lv[kHearts] == 3 && old.meta.seals == 0 && old.meta.decks.empty() &&
           old.meta.rule == kNoRule && old.meta.backs == 1);
 
+    // Before version 3 suit levels also sorted: Tidy Piles starts at the lowest suit level.
+    GameState v2;
+    CHECK(deserializeGame("game=52cards\nversion=2\nlevel.hearts=12\nlevel.diamonds=9\nlevel.clubs=15\n"
+                          "level.spades=10\n",
+                          v2));
+    CHECK(v2.lv[kSort] == 9 && v2.lv[kHearts] == 12);
+    GameState v3;
+    CHECK(deserializeGame("game=52cards\nversion=3\nlevel.hearts=12\nlevel.sort=4\n", v3) && v3.lv[kSort] == 4);
+    GameState v3none;
+    CHECK(deserializeGame("game=52cards\nversion=3\nlevel.hearts=12\n", v3none) && v3none.lv[kSort] == 0);
+
     // Corrupt values are clamped.
     GameState bad;
     CHECK(deserializeGame("game=52cards\nmeta.seals=-5\nmeta.talent.bigTips=99\nmeta.rule=42\nmeta.back=3\n", bad));
@@ -455,6 +500,7 @@ int main() {
     testDealsAreValid();
     testUniformShuffle();
     testStacking();
+    testTidyPiles();
     testUpgradesBiasTheDeal();
     testPerfectProbabilityBaseline();
     testPerfectProbabilityMatchesDeals();

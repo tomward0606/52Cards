@@ -24,7 +24,7 @@ namespace fs = std::filesystem;
 namespace {
 
 const char* const kUpgradeKeys[kUpgradeCount] = {"hearts", "diamonds", "clubs", "spades", "jacks",
-                                                 "queens", "kings",  "aces",  "speed",  "auto"};
+                                                 "queens", "kings",  "aces",  "speed",  "sort", "auto"};
 const char* const kTalentKeys[kTalentCount] = {"oldHabits", "bigTips", "bulkDiscount", "warmHands"};
 
 std::string num(double v) {
@@ -129,6 +129,14 @@ bool deserializeGame(const std::string& text, GameState& out) {
     for (int u = 0; u < kUpgradeCount; ++u) {
         const std::string key = std::string("level.") + kUpgradeKeys[u];
         s.lv[u] = static_cast<int>(std::clamp<int64_t>(getI(key.c_str(), 0), 0, maxLevel(u)));
+    }
+    if (getI("version", 1) < 3 && !get("level.sort")) {
+        // Before version 3 each suit level also sorted strays into its
+        // section. Tidy Piles now does that for all suits, so it starts at
+        // the lowest suit level: the odds a player had are kept or improved.
+        int low = maxLevel(kSort);
+        for (int u = kHearts; u <= kSpades; ++u) low = std::min(low, s.lv[u]);
+        s.lv[kSort] = low;
     }
     s.autoDeal = getI("autoDeal", 0) != 0 && s.lv[kAuto] > 0;
     s.stats.deals = std::max<int64_t>(0, getI("stats.deals", 0));

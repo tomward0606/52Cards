@@ -33,9 +33,10 @@ const char* suitSingular(int suit);// "Heart" ...
 std::string cardName(int card);    // "Queen of Hearts"
 
 enum Upgrade : int {
-    kHearts, kDiamonds, kClubs, kSpades,  // suit accuracy: all 13 cards of a suit
+    kHearts, kDiamonds, kClubs, kSpades,  // suit order: all 13 cards of a suit lock in place
     kJacks, kQueens, kKings, kAces,       // court accuracy: all 4 cards of a rank
     kSpeed,                               // dealing speed
+    kSort,                                // Tidy Piles: stray cards join their suit's section
     kAuto,                                // deals again by itself (one level)
     kUpgradeCount
 };
@@ -55,13 +56,19 @@ struct Balance {
     double exactPoints = 10;   // the k-th exact card in an unbroken run scores k times this
     double suitBonus = 400;    // all 13 cards of one suit exact in the same deal
 
-    // Suit accuracy (Hearts, Diamonds, Clubs, Spades)
+    // Suit order (Hearts, Diamonds, Clubs, Spades): each suit's own lock chance
     int    suitMax = 20;
     double suitLockTop = 0.84;   // lock chance at max level
     double suitLockShape = 1.3;  // 1 = linear, >1 slow start and strong finish
-    double suitSortTop = 0.50;   // chance a stray card is pulled into its suit's section
     double suitCostBase = 60;
-    double suitCostGrowth = 1.7;
+    double suitCostGrowth = 1.68;
+
+    // Tidy Piles: one track for all suits, because the four sections share
+    // the row (once three are right, the last fills itself).
+    int    sortMax = 20;
+    double sortTop = 0.50;       // chance a stray card is pulled into its suit's section
+    double sortCostBase = 50;
+    double sortCostGrowth = 1.55;
 
     // Court accuracy (Jacks, Queens, Kings, Aces)
     int    rankMax = 15;
@@ -87,7 +94,7 @@ int maxLevel(int u);
 double upgradeCost(int u, int level);  // price of going from `level` to `level + 1`
 
 double suitLock(int level);
-double suitSort(int level);
+double suitSort(int level);   // Tidy Piles level -> chance a stray card joins its section
 double rankLock(int level);
 double lockChance(const Levels& lv, int card);   // chance the card snaps into its own place
 double sortChance(const Levels& lv, int suit);   // chance a stray card of the suit joins its section

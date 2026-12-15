@@ -1,6 +1,7 @@
 # 52 Cards: redesign proposals (for discussion)
 
-Status: **proposal**. Nothing here is built. This doc covers four requests:
+Status: **agreed**; being built in the order of §5.6. Built so far: §4
+option A (Tidy Piles). This doc covers four requests:
 
 1. A look of its own: keep the pixel art, the cuteness and the chill music,
    but move away from Balatro.
