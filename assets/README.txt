@@ -1,0 +1,56 @@
+52 CARDS  -  version @VERSION@
+=============================
+
+Shuffle a deck of 52 cards until it comes out in perfect order: Hearts from
+2 up to Ace, then Diamonds, Clubs and Spades. Every deal pays points for the
+cards that land in the right place. Spend them on upgrades that bend the
+shuffle in your favour, until the impossible becomes likely.
+
+
+STARTING THE GAME
+
+  Windows   Double-click 52Cards.exe. If SmartScreen warns about an unknown
+            publisher, choose "More info", then "Run anyway".
+
+  Linux     Run ./52Cards. It needs glibc 2.28 or newer (any distribution
+            from 2019 on) and OpenGL 3.3. To put it in your app menu, copy
+            52cards.desktop to ~/.local/share/applications/ and 52cards.png
+            to ~/.local/share/icons/hicolor/256x256/apps/ (edit the Exec line
+            in the .desktop file if 52Cards is not on your PATH).
+
+
+CONTROLS
+
+  Mouse        Click Shuffle and the upgrades. Hold an upgrade to keep buying.
+               Hover over anything (cards, upgrades, odds) for details.
+  Space        Shuffle and deal
+  1 - 8        Buy suit upgrades (1-4) and court-card upgrades (5-8)
+  9            Buy Quick Hands (faster dealing)
+  0 or A       Buy Auto-Deal, then switch it on and off
+  Arrows, Tab  Move between buttons; Enter selects
+  Esc          Menu (Esc again or Backspace goes back)
+  F11          Full screen (Alt+Enter works too)
+
+  Gamepad      Stick or D-pad moves, A selects, B goes back, X shuffles,
+               Y switches Auto-Deal, Start opens the menu.
+
+
+YOUR SAVE
+
+  The game saves by itself every 30 seconds, shortly after every purchase
+  and when you quit. The previous save is kept as save.txt.bak.
+
+  Windows   %APPDATA%\52 Cards\
+  Linux     ~/.local/share/52cards/   (or $XDG_DATA_HOME/52cards/)
+  macOS     ~/Library/Application Support/52 Cards/
+
+
+COMMAND LINE
+
+  --window WxH    open a window of this size
+  --data DIR      keep the save and settings in DIR
+  --no-audio      do not open an audio device
+  --version       print the version
+
+
+Made with raylib (www.raylib.com), zlib/libpng license: see LICENSE-raylib.txt.

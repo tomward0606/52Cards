@@ -1,0 +1,313 @@
+// Unit tests for the rules module. Run: ctest, or ./52cards_tests
+#include <climits>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+
+#include "../src/core/format.hpp"
+#include "../src/core/rules.hpp"
+#include "../src/core/save.hpp"
+
+using namespace fc;
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK(cond)                                                                 \
+    do {                                                                            \
+        ++g_checks;                                                                 \
+        if (!(cond)) {                                                              \
+            ++g_failures;                                                           \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);             \
+        }                                                                           \
+    } while (0)
+
+#define CHECK_EQ_STR(a, b)                                                          \
+    do {                                                                            \
+        ++g_checks;                                                                 \
+        const std::string _a = (a), _b = (b);                                       \
+        if (_a != _b) {                                                             \
+            ++g_failures;                                                           \
+            std::printf("FAIL %s:%d: \"%s\" != \"%s\"\n", __FILE__, __LINE__,       \
+                        _a.c_str(), _b.c_str());                                    \
+        }                                                                           \
+    } while (0)
+
+static Levels allSuits(int suitLv, int rankLv) {
+    Levels lv{};
+    for (int u = kHearts; u <= kSpades; ++u) lv[u] = suitLv;
+    for (int u = kJacks; u <= kAces; ++u) lv[u] = rankLv;
+    return lv;
+}
+
+static void testNames() {
+    CHECK_EQ_STR(cardName(0), "Two of Hearts");
+    CHECK_EQ_STR(cardName(10), "Queen of Hearts");
+    CHECK_EQ_STR(cardName(21), "Ten of Diamonds");
+    CHECK_EQ_STR(cardName(51), "Ace of Spades");
+    CHECK(rankUpgradeFor(8) == -1);
+    CHECK(rankUpgradeFor(9) == kJacks);
+    CHECK(rankUpgradeFor(12) == kAces);
+    CHECK(rankForUpgrade(kQueens) == 10);
+}
+
+static void testDealsAreValid() {
+    Rng rng(1);
+    const Levels cases[] = {Levels{}, allSuits(5, 3), allSuits(12, 10), allSuits(25, 20), allSuits(25, 0)};
+    for (const Levels& lv : cases) {
+        int invalid = 0;
+        for (int i = 0; i < 20000; ++i) invalid += !isValidArrangement(generateDeal(lv, rng));
+        CHECK(invalid == 0);
+    }
+}
+
+static void testUniformShuffle() {
+    // With no upgrades the deal is a fair shuffle: on average 1 exact card,
+    // 12 same-suit cards and 3 same-rank cards per deal.
+    Rng rng(2);
+    const int n = 60000;
+    double exact = 0, suit = 0, rank = 0;
+    std::array<int, kCards> firstSlot{};
+    for (int i = 0; i < n; ++i) {
+        const DealResult r = scoreDeal(generateDeal(Levels{}, rng));
+        exact += r.exact;
+        suit += r.suitOnly;
+        rank += r.rankOnly;
+        ++firstSlot[r.at[0]];
+    }
+    CHECK(std::fabs(exact / n - 1.0) < 0.03);
+    CHECK(std::fabs(suit / n - 12.0) < 0.08);
+    CHECK(std::fabs(rank / n - 3.0) < 0.05);
+    for (int c = 0; c < kCards; ++c) CHECK(std::abs(firstSlot[c] - n / 52) < 160);  // ~1154 each
+}
+
+static void testStacking() {
+    Levels lv{};
+    lv[kHearts] = 10;
+    const double heartOnly = lockChance(lv, 10);  // Queen of Hearts
+    lv[kHearts] = 0;
+    lv[kQueens] = 10;
+    const double queenOnly = lockChance(lv, 10);
+    CHECK(std::fabs(lockChance(lv, 23) - queenOnly) < 1e-12);  // Queen of Diamonds gets it too
+    CHECK(lockChance(lv, 8) == 0.0);                            // Ten of Hearts does not
+    lv[kHearts] = 10;
+    const double both = lockChance(lv, 10);
+    CHECK(both > heartOnly && both > queenOnly);
+    CHECK(std::fabs(both - (1 - (1 - heartOnly) * (1 - queenOnly))) < 1e-12);
+    CHECK(lockChance(allSuits(25, 20), 0) <= 1.0);
+    CHECK(lockChance(allSuits(25, 20), 51) > lockChance(allSuits(25, 20), 0));
+}
+
+static void testUpgradesBiasTheDeal() {
+    Rng rng(3);
+    double before = 0, after = 0;
+    for (int i = 0; i < 4000; ++i) before += scoreDeal(generateDeal(Levels{}, rng)).exact;
+    Levels lv{};
+    lv[kHearts] = 15;
+    int heartsExact = 0, othersExact = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const DealResult r = scoreDeal(generateDeal(lv, rng));
+        after += r.exact;
+        for (int p = 0; p < kCards; ++p)
+            if (r.cards[p].match == kExact) (suitOf(p) == 0 ? heartsExact : othersExact)++;
+    }
+    CHECK(after > before * 3);
+    CHECK(heartsExact > othersExact * 5);
+}
+
+static void testPerfectProbabilityBaseline() {
+    const double p = perfectProbability(Levels{});
+    CHECK(std::fabs(p / uniformPerfectProbability() - 1.0) < 1e-9);
+    CHECK(std::fabs(uniformPerfectProbability() - 1.2397999308571486e-68) < 1e-80);
+    const int sMax = balance().suitMax, rMax = balance().rankMax;
+    CHECK(perfectProbability(allSuits(sMax, rMax)) > perfectProbability(allSuits(sMax - 1, rMax)));
+    CHECK(perfectProbability(allSuits(sMax, rMax)) > 0.05);  // the finish is always reachable
+    CHECK(perfectProbability(allSuits(10, 0)) > perfectProbability(allSuits(9, 0)));
+}
+
+// Compares the exact formula with brute-force deals under a few tunings.
+// A negative lockTop or sortTop keeps the game's own value.
+static void checkFormulaAgainstDeals(double lockTop, double sortTop, int suitLv, int rankLv, uint64_t seed) {
+    Balance saved = balance();
+    if (lockTop >= 0) balance().suitLockTop = lockTop;
+    if (sortTop >= 0) balance().suitSortTop = sortTop;
+    const Levels lv = allSuits(suitLv, rankLv);
+    const double p = perfectProbability(lv);
+    Rng rng(seed);
+    const int n = 200000;
+    int hits = 0;
+    for (int i = 0; i < n; ++i) hits += scoreDeal(generateDeal(lv, rng)).perfect;
+    const double measured = static_cast<double>(hits) / n;
+    const double sigma = std::sqrt(p * (1 - p) / n);
+    std::printf("  formula %.5f  measured %.5f  (lock top %.2f, sort top %.2f, levels %d/%d)\n", p, measured,
+                balance().suitLockTop, balance().suitSortTop, suitLv, rankLv);
+    CHECK(std::fabs(measured - p) < 4.5 * sigma + 1e-6);
+    balance() = saved;
+}
+
+static void testPerfectProbabilityMatchesDeals() {
+    checkFormulaAgainstDeals(0.95, 0.0, 25, 0, 11);   // locks only
+    checkFormulaAgainstDeals(0.85, 1.0, 25, 0, 12);   // every stray sorted
+    checkFormulaAgainstDeals(0.88, 0.5, 25, 0, 13);   // half sorted
+    checkFormulaAgainstDeals(0.90, 0.6, 25, 20, 14);  // with court upgrades
+    checkFormulaAgainstDeals(-1, -1, 18, 12, 15);     // the real tuning near the end
+    checkFormulaAgainstDeals(-1, -1, 20, 15, 16);     // the real tuning at max
+}
+
+static void testScoring() {
+    const Balance& b = balance();
+    Arrangement id;
+    for (int p = 0; p < kCards; ++p) id[p] = static_cast<int8_t>(p);
+    DealResult r = scoreDeal(id);
+    CHECK(r.perfect);
+    CHECK(r.exact == 52 && r.bestCombo == 52 && r.suitsCompleted == 4);
+    CHECK(std::fabs(r.total - (b.exactPoints * 52 * 53 / 2 + 4 * b.suitBonus)) < 1e-9);
+    CHECK(r.cards[12].completesSuit && r.cards[51].completesSuit && !r.cards[11].completesSuit);
+
+    Arrangement sw = id;
+    std::swap(sw[0], sw[1]);  // 2 and 3 of Hearts swapped
+    r = scoreDeal(sw);
+    CHECK(r.cards[0].match == kSuitMatch && r.cards[1].match == kSuitMatch);
+    CHECK(r.exact == 50 && r.suitsCompleted == 3 && !r.suitComplete[0]);
+    CHECK(r.cards[2].combo == 1 && r.cards[12].combo == 11);
+
+    Arrangement rk = id;
+    std::swap(rk[0], rk[13]);  // Two of Hearts <-> Two of Diamonds
+    r = scoreDeal(rk);
+    CHECK(r.cards[0].match == kRankMatch && r.cards[13].match == kRankMatch);
+    CHECK(r.rankOnly == 2 && r.suitOnly == 0);
+    CHECK(std::fabs(r.cards[0].points - b.rankPoints) < 1e-12);
+}
+
+static void testEconomy() {
+    for (int u = 0; u < kUpgradeCount; ++u) {
+        double prev = 0;
+        for (int l = 0; l < maxLevel(u); ++l) {
+            const double c = upgradeCost(u, l);
+            CHECK(c > 0 && c >= prev);
+            prev = c;
+        }
+    }
+    for (int l = 1; l <= balance().speedMax; ++l)
+        CHECK(dealTiming(l).dealSeconds() < dealTiming(l - 1).dealSeconds());
+    CHECK(dealTiming(0).interval > 0.1 && dealTiming(balance().speedMax).interval < 0.02);
+
+    GameState s;
+    CHECK(!purchase(s, kHearts));
+    s.points = upgradeCost(kHearts, 0) + 1;
+    CHECK(purchase(s, kHearts));
+    CHECK(s.lv[kHearts] == 1 && std::fabs(s.points - 1) < 1e-9);
+    s.lv[kAuto] = 0;
+    s.points = 1e9;
+    CHECK(purchase(s, kAuto) && s.autoDeal);
+    CHECK(!purchase(s, kAuto));  // one level only
+}
+
+static void testSaveRoundTrip() {
+    GameState s;
+    s.points = 123456.75;
+    for (int u = 0; u < kUpgradeCount; ++u) s.lv[u] = std::min(maxLevel(u), u + 1);
+    s.autoDeal = true;
+    s.stats.deals = 987;
+    s.stats.exactCards = 23456;
+    s.stats.bestExact = 41;
+    s.stats.bestCombo = 17;
+    s.stats.suitsCompleted = 9;
+    s.stats.perfectDecks = 1;
+    s.stats.earned = 1.5e7;
+    s.stats.playSeconds = 7322.5;
+    s.firstPerfectDeal = 950;
+    s.firstPerfectTime = 7000.25;
+    s.hints = 0x2F;
+    s.history = {1, 2, 3, 52, 0};
+
+    GameState t;
+    CHECK(deserializeGame(serializeGame(s), t));
+    CHECK(t.points == s.points && t.lv == s.lv && t.autoDeal == s.autoDeal);
+    CHECK(t.stats.deals == s.stats.deals && t.stats.exactCards == s.stats.exactCards);
+    CHECK(t.stats.bestExact == 41 && t.stats.bestCombo == 17 && t.stats.suitsCompleted == 9);
+    CHECK(t.stats.perfectDecks == 1 && t.stats.earned == s.stats.earned && t.stats.playSeconds == s.stats.playSeconds);
+    CHECK(t.firstPerfectDeal == 950 && t.firstPerfectTime == s.firstPerfectTime && t.hints == 0x2F);
+    CHECK(t.history == s.history);
+
+    GameState u;
+    CHECK(!deserializeGame("points=5\n", u));  // not a save file
+    CHECK(deserializeGame("game=52cards\nlevel.hearts=999\npoints=-4\nhistory=5,,99,x\n", u));
+    CHECK(u.lv[kHearts] == maxLevel(kHearts) && u.points == 0);
+    CHECK(u.history.size() == 3 && u.history[1] == 52 && u.history[2] == 0);
+    CHECK(deserializeGame("game=52cards\r\npoints=12\r\n", u) && u.points == 12);  // Windows line endings
+
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "52cards_test_save";
+    fs::remove_all(dir);
+    const fs::path file = dir / "save.txt";
+    CHECK(writeTextFileAtomic(file, "first"));
+    CHECK(writeTextFileAtomic(file, "second"));
+    std::string text;
+    CHECK(readTextFile(file, text) && text == "second");
+    CHECK(readTextFile(fs::path(file).concat(".bak"), text) && text == "first");
+    fs::remove_all(dir);
+}
+
+static void testFormatting() {
+    CHECK_EQ_STR(withCommas(0), "0");
+    CHECK_EQ_STR(withCommas(999), "999");
+    CHECK_EQ_STR(withCommas(1234567), "1,234,567");
+    CHECK_EQ_STR(shortNumber(999999.9), "999,999");
+    CHECK_EQ_STR(shortNumber(1234567), "1.23M");
+    CHECK_EQ_STR(shortNumber(45678901), "45.6M");
+    CHECK_EQ_STR(shortNumber(2.5e9), "2.50B");
+    CHECK_EQ_STR(percentText(0), "0%");
+    CHECK_EQ_STR(percentText(0.042), "4.2%");
+    CHECK_EQ_STR(percentText(0.427), "42%");
+    CHECK_EQ_STR(percentText(0.985), "98%");
+    CHECK_EQ_STR(percentText(0.995), "99.5%");
+    CHECK_EQ_STR(percentText(1.0), "100%");
+    CHECK_EQ_STR(durationText(42), "0:42");
+    CHECK_EQ_STR(durationText(3723), "1:02:03");
+    CHECK_EQ_STR(millisText(0.18), "180 ms");
+    const OddsText o = oddsText(uniformPerfectProbability());
+    CHECK(!o.isPercent && o.exponent == 67);
+    CHECK_EQ_STR(o.lead, "1 in 8.07");
+    CHECK_EQ_STR(oddsText(1.0 / 412).lead, "1 in 412");
+    CHECK(oddsText(0.25).isPercent);
+    CHECK_EQ_STR(oddsText(0.25).lead, "25%");
+
+    // Extremes (e.g. from an edited save file) must format, not overflow.
+    CHECK_EQ_STR(withCommas(INT64_MIN), "-9,223,372,036,854,775,808");
+    CHECK_EQ_STR(withCommas(-1234), "-1,234");
+    CHECK_EQ_STR(wholeNumber(1234567.9), "1,234,567");
+    CHECK_EQ_STR(wholeNumber(-5.7), "-5");
+    CHECK_EQ_STR(wholeNumber(1e300), "1.00e300");
+    CHECK_EQ_STR(wholeNumber(-2.5e20), "-2.50e20");
+    CHECK_EQ_STR(wholeNumber(1e18), "1.00e18");
+    CHECK_EQ_STR(wholeNumber(std::numeric_limits<double>::quiet_NaN()), "?");
+    CHECK_EQ_STR(shortNumber(1e300), "1.00e300");
+    CHECK_EQ_STR(shortNumber(1e36), "1.00e36");
+    CHECK_EQ_STR(shortNumber(999.9e33), "999Dc");
+    CHECK_EQ_STR(shortNumber(-2500000), "-2.50M");
+    CHECK_EQ_STR(shortNumber(std::numeric_limits<double>::infinity()), "?");
+    CHECK_EQ_STR(durationText(std::numeric_limits<double>::quiet_NaN()), "0:00");
+    CHECK_EQ_STR(durationText(-5), "0:00");
+    CHECK(!durationText(1e300).empty());
+}
+
+int main() {
+    std::printf("52 Cards core tests\n");
+    testNames();
+    testDealsAreValid();
+    testUniformShuffle();
+    testStacking();
+    testUpgradesBiasTheDeal();
+    testPerfectProbabilityBaseline();
+    testPerfectProbabilityMatchesDeals();
+    testScoring();
+    testEconomy();
+    testSaveRoundTrip();
+    testFormatting();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

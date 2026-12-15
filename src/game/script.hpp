@@ -1,0 +1,56 @@
+// Test scripts: plain text files that drive the game frame by frame, so
+// screenshots and smoke tests are repeatable (run with --script FILE).
+//
+//   wait N            run N frames
+//   move X Y          move the mouse (canvas pixels)
+//   click X Y         click at a point
+//   key NAME          press a key: SPACE ENTER ESCAPE A UP DOWN LEFT RIGHT TAB F11 0-9
+//   shot FILE [S]     save the canvas as a PNG, scaled up S times (default 1)
+//   window W H        resize the window
+//   points N          set the points
+//   level NAME N      set an upgrade level (hearts ... aces, speed, auto)
+//   auto on|off       switch auto-deal
+//   deal              start a deal
+//   finish            finish the current deal at once
+//   perfect           make the next deal perfect
+//   stat NAME N       set a record: deals, best, run, suits, time
+//   setting NAME N    music, sfx, shake, motion (reduced motion)
+//   go play|new|title open the game, start a new one or go to the title
+//   menu NAME         open pause, settings, help, confirm or win
+//   log TEXT          print a line
+//   expect WHAT ...   check the game state; a failed check makes the run
+//                     exit with code 2. WHAT is one of:
+//                       screen title|table    overlay none|pause|settings|help|confirm|win
+//                       level NAME N          deals N    points-at-least N    auto on|off
+//   quit              end the run
+#pragma once
+#include <sstream>
+#include <string>
+#include <vector>
+
+struct App;
+class TableScreen;
+
+class Script {
+public:
+    bool load(const std::string& path);
+    bool active() const { return loaded_; }
+    // Runs commands up to the next wait; call once per frame before input.
+    void step(App& app, TableScreen& table);
+    // A screenshot requested this frame: file name and scale ("" if none).
+    bool takeShot(std::string& file, int& scale);
+    bool failed() const { return failed_; }
+    int checks() const { return checks_; }
+
+private:
+    std::vector<std::string> lines_;
+    std::vector<int> lineNo_;  // where each command is in the file
+    size_t pc_ = 0;
+    int wait_ = 0;
+    bool loaded_ = false, failed_ = false;
+    bool releasePending_ = false;
+    int checks_ = 0;
+    void expect(App& app, std::istringstream& ss);
+    std::string shot_;
+    int shotScale_ = 1;
+};

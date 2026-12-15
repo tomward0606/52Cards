@@ -1,0 +1,90 @@
+# Smoke test for the real game: drives it with clicks and keys like a
+# player and checks the state after each step. Run it with
+#   52Cards --script tests/smoke.txt --data <empty dir> --seed 1 --no-audio
+# Coordinates are canvas pixels for a 640x360 canvas (a 1280x720 window).
+window 1280 720
+wait 5
+expect screen title
+# Enter activates the default button: Play.
+key ENTER
+wait 5
+expect screen table
+expect deals 0
+# Click SHUFFLE and let the deal finish.
+click 82 59
+wait 760
+expect deals 1
+# Buy Quick Hands by clicking its row in the Dealer panel.
+points 100
+click 530 235
+wait 5
+expect level speed 1
+# Keys: 9 buys Quick Hands again, 0 buys Auto-Deal (which switches it on).
+points 1000
+key 9
+wait 2
+expect level speed 2
+key 0
+wait 2
+expect level auto 1
+expect auto on
+key A
+wait 2
+expect auto off
+key A
+wait 2
+expect auto on
+# Can't afford: nothing changes.
+points 0
+key 1
+wait 2
+expect level hearts 0
+# Pause menu with Esc, resume with Enter (Resume has focus).
+key ESCAPE
+wait 3
+expect overlay pause
+key ENTER
+wait 3
+expect overlay none
+# Menu button, then Settings via the keyboard, then back out with Esc.
+# (After using the mouse, the first arrow press only shows the focus, on
+# Resume; two more reach Settings.)
+click 625 16
+wait 3
+expect overlay pause
+key DOWN
+wait 2
+key DOWN
+wait 2
+key DOWN
+wait 2
+key ENTER
+wait 3
+expect overlay settings
+key ESCAPE
+wait 3
+expect overlay pause
+key ESCAPE
+wait 3
+expect overlay none
+# Title screen and back again with the saved game.
+menu pause
+wait 2
+go title
+wait 5
+expect screen title
+key ENTER
+wait 5
+expect screen table
+expect level speed 2
+# A perfect deal ends in the win screen; "Keep shuffling" closes it.
+auto off
+wait 60
+perfect
+key SPACE
+wait 1100
+expect overlay win
+key ENTER
+wait 3
+expect overlay none
+quit

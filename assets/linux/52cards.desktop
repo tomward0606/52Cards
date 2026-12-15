@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=52 Cards
+Comment=Shuffle until the whole deck falls into place
+Exec=52Cards
+Icon=52cards
+Terminal=false
+Categories=Game;CardGame;

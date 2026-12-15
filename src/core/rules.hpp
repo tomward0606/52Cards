@@ -1,0 +1,186 @@
+// 52 Cards: the rules of the game, independent of graphics, sound and input.
+//
+// Everything that decides an outcome lives here: the target order, how
+// upgrades bias a shuffle, how a deal is scored, what upgrades cost and the
+// exact odds of a perfect deal. The game, the unit tests and the balance
+// simulator all use this one implementation.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "rng.hpp"
+
+namespace fc {
+
+constexpr int kCards = 52;
+constexpr int kSuits = 4;
+constexpr int kRanks = 13;
+
+// The target order: position p must hold card p.
+// Card c has suit c / 13 (Hearts, Diamonds, Clubs, Spades) and
+// rank c % 13 (2, 3, ..., 10, J, Q, K, A: ace high).
+inline int suitOf(int card) { return card / kRanks; }
+inline int rankOf(int card) { return card % kRanks; }
+constexpr int kJackRank = 9;
+
+const char* rankLabel(int rank);   // "2" ... "10", "J", "Q", "K", "A"
+const char* rankName(int rank);    // "Two" ... "Ace"
+const char* rankPlural(int rank);  // "Twos" ... "Aces"
+const char* suitName(int suit);    // "Hearts" ...
+const char* suitSingular(int suit);// "Heart" ...
+std::string cardName(int card);    // "Queen of Hearts"
+
+enum Upgrade : int {
+    kHearts, kDiamonds, kClubs, kSpades,  // suit accuracy: all 13 cards of a suit
+    kJacks, kQueens, kKings, kAces,       // court accuracy: all 4 cards of a rank
+    kSpeed,                               // dealing speed
+    kAuto,                                // deals again by itself (one level)
+    kUpgradeCount
+};
+using Levels = std::array<int, kUpgradeCount>;
+
+inline bool isSuitUpgrade(int u) { return u >= kHearts && u <= kSpades; }
+inline bool isRankUpgrade(int u) { return u >= kJacks && u <= kAces; }
+int rankUpgradeFor(int rank);  // kJacks..kAces for J, Q, K, A; -1 for number cards
+int rankForUpgrade(int u);     // kJackRank.. for kJacks..kAces
+
+// Every tunable number in one place. The game uses the defaults; the balance
+// simulator can change them to try alternatives.
+struct Balance {
+    // Scoring
+    double suitPoints = 1;     // right suit, wrong rank
+    double rankPoints = 3;     // right rank, wrong suit
+    double exactPoints = 10;   // the k-th exact card in an unbroken run scores k times this
+    double suitBonus = 400;    // all 13 cards of one suit exact in the same deal
+
+    // Suit accuracy (Hearts, Diamonds, Clubs, Spades)
+    int    suitMax = 20;
+    double suitLockTop = 0.84;   // lock chance at max level
+    double suitLockShape = 1.3;  // 1 = linear, >1 slow start and strong finish
+    double suitSortTop = 0.50;   // chance a stray card is pulled into its suit's section
+    double suitCostBase = 60;
+    double suitCostGrowth = 1.7;
+
+    // Court accuracy (Jacks, Queens, Kings, Aces)
+    int    rankMax = 15;
+    double rankLockTop = 0.90;
+    double rankLockShape = 1.0;
+    double rankCostBase = 180;
+    double rankCostGrowth = 1.7;
+
+    // Dealing speed
+    int    speedMax = 15;
+    double intervalStart = 0.18;  // seconds between cards at level 0
+    double intervalEnd = 0.008;   // seconds between cards at max level
+    double speedCostBase = 20;
+    double speedCostGrowth = 2.0;
+
+    // Auto-deal
+    double autoCost = 500;
+};
+Balance& balance();
+
+const char* upgradeName(int u);
+int maxLevel(int u);
+double upgradeCost(int u, int level);  // price of going from `level` to `level + 1`
+
+double suitLock(int level);
+double suitSort(int level);
+double rankLock(int level);
+double lockChance(const Levels& lv, int card);   // chance the card snaps into its own place
+double sortChance(const Levels& lv, int suit);   // chance a stray card of the suit joins its section
+
+// How long each phase of a deal takes, in seconds.
+struct DealTiming {
+    double gather;     // previous cards sweep back to the deck
+    double riffle;     // the deck is shuffled
+    double interval;   // time between one card leaving the deck and the next
+    double flight;     // a card's trip from the deck to its slot
+    double flip;       // a card turning face up
+    double autoPause;  // breather before auto-deal starts the next deal
+    double dealSeconds() const { return gather + riffle + interval * 51 + flight + flip; }
+};
+DealTiming dealTiming(int speedLevel);
+
+// at[position] = card. Always a permutation of 0..51.
+using Arrangement = std::array<int8_t, kCards>;
+
+// The biased shuffle:
+//  1. every card independently locks into its own position with lockChance;
+//  2. each stray card, with its suit's sortChance, takes a random free slot in
+//     its own suit's section (there is always room: see rules.cpp);
+//  3. the remaining cards are shuffled uniformly into the remaining slots.
+Arrangement generateDeal(const Levels& lv, Rng& rng);
+bool isValidArrangement(const Arrangement& at);
+
+// The per-card chances for one set of levels, worked out once so many deals
+// can be generated quickly (used by the simulator).
+struct DealOdds {
+    std::array<double, kCards> lock{};
+    std::array<double, kSuits> sort{};
+};
+DealOdds dealOdds(const Levels& lv);
+Arrangement generateDeal(const DealOdds& odds, Rng& rng);
+
+enum Match : uint8_t { kMiss = 0, kRankMatch, kSuitMatch, kExact };
+
+struct CardResult {
+    Match match = kMiss;
+    uint8_t combo = 0;          // position in the current run of exact cards (1 = first)
+    double points = 0;          // points for this card
+    double bonus = 0;           // suit-complete bonus paid on this card
+    bool completesSuit = false; // this card finished a fully exact suit
+};
+
+struct DealResult {
+    Arrangement at{};
+    std::array<CardResult, kCards> cards{};
+    int exact = 0, suitOnly = 0, rankOnly = 0;
+    int bestCombo = 0;
+    int suitsCompleted = 0;
+    std::array<bool, kSuits> suitComplete{};
+    double total = 0;
+    bool perfect = false;
+};
+DealResult scoreDeal(const Arrangement& at);
+
+// Exact probability that the next deal is perfect (all 52 in place).
+double perfectProbability(const Levels& lv);
+// Probability of a perfect deal with no upgrades: 1 / 52!.
+double uniformPerfectProbability();
+
+constexpr int kHistory = 120;
+
+struct Stats {
+    int64_t deals = 0;
+    int64_t exactCards = 0;     // exact cards over all deals
+    int bestExact = 0;
+    int bestCombo = 0;
+    int64_t suitsCompleted = 0;
+    int64_t perfectDecks = 0;
+    double earned = 0;          // lifetime points
+    double playSeconds = 0;
+};
+
+struct GameState {
+    double points = 0;
+    Levels lv{};
+    bool autoDeal = false;        // auto-deal switched on (needs the upgrade)
+    Stats stats;
+    int64_t firstPerfectDeal = 0; // deal number of the first perfect deck, 0 = not yet
+    double firstPerfectTime = 0;  // play time when it happened
+    std::vector<uint8_t> history; // exact counts of recent deals, oldest first
+    uint32_t hints = 0;           // tutorial hints already shown (bit flags)
+};
+
+bool isMaxed(const GameState& s, int u);
+bool canAfford(const GameState& s, int u);
+bool purchase(GameState& s, int u);
+
+void creditCard(GameState& s, const CardResult& r);          // pay one revealed card
+void recordDealStats(GameState& s, const DealResult& r);     // stats once a deal ends
+void applyDeal(GameState& s, const DealResult& r);           // both, all at once
+
+} // namespace fc

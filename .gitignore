@@ -1,0 +1,5 @@
+build/
+dist/
+.vscode/
+*.swp
+.DS_Store

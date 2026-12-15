@@ -1,0 +1,301 @@
+#include "rules.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace fc {
+
+namespace {
+
+const char* const kRankLabels[kRanks] = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"};
+const char* const kRankNames[kRanks] = {"Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+                                        "Nine", "Ten", "Jack", "Queen", "King", "Ace"};
+const char* const kRankPlurals[kRanks] = {"Twos", "Threes", "Fours", "Fives", "Sixes", "Sevens", "Eights",
+                                          "Nines", "Tens", "Jacks", "Queens", "Kings", "Aces"};
+const char* const kSuitNames[kSuits] = {"Hearts", "Diamonds", "Clubs", "Spades"};
+const char* const kSuitSingular[kSuits] = {"Heart", "Diamond", "Club", "Spade"};
+const char* const kUpgradeNames[kUpgradeCount] = {"Hearts", "Diamonds", "Clubs", "Spades", "Jacks",
+                                                  "Queens", "Kings", "Aces", "Quick Hands", "Auto-Deal"};
+
+double factorial(int n) {
+    static const auto table = [] {
+        std::array<double, kCards + 1> t{};
+        t[0] = 1;
+        for (int i = 1; i <= kCards; ++i) t[i] = t[i - 1] * i;
+        return t;
+    }();
+    return table[n];
+}
+
+double curve(int level, int maxLv, double top, double shape) {
+    if (level <= 0) return 0;
+    if (level >= maxLv) return top;
+    return top * std::pow(static_cast<double>(level) / maxLv, shape);
+}
+
+// Rounds a price to two significant figures so it reads cleanly.
+double tidy(double c) {
+    if (c < 100) return std::round(c);
+    const double mag = std::pow(10.0, std::floor(std::log10(c)) - 1);
+    return std::round(c / mag) * mag;
+}
+
+} // namespace
+
+const char* rankLabel(int r) { return kRankLabels[r]; }
+const char* rankName(int r) { return kRankNames[r]; }
+const char* rankPlural(int r) { return kRankPlurals[r]; }
+const char* suitName(int s) { return kSuitNames[s]; }
+const char* suitSingular(int s) { return kSuitSingular[s]; }
+std::string cardName(int c) { return std::string(rankName(rankOf(c))) + " of " + suitName(suitOf(c)); }
+
+int rankUpgradeFor(int rank) { return rank >= kJackRank ? kJacks + (rank - kJackRank) : -1; }
+int rankForUpgrade(int u) { return kJackRank + (u - kJacks); }
+
+Balance& balance() {
+    static Balance b;
+    return b;
+}
+
+const char* upgradeName(int u) { return kUpgradeNames[u]; }
+
+int maxLevel(int u) {
+    const Balance& b = balance();
+    if (isSuitUpgrade(u)) return b.suitMax;
+    if (isRankUpgrade(u)) return b.rankMax;
+    if (u == kSpeed) return b.speedMax;
+    return 1;  // kAuto
+}
+
+double upgradeCost(int u, int level) {
+    const Balance& b = balance();
+    if (isSuitUpgrade(u)) return tidy(b.suitCostBase * std::pow(b.suitCostGrowth, level));
+    if (isRankUpgrade(u)) return tidy(b.rankCostBase * std::pow(b.rankCostGrowth, level));
+    if (u == kSpeed) return tidy(b.speedCostBase * std::pow(b.speedCostGrowth, level));
+    return b.autoCost;
+}
+
+double suitLock(int level) {
+    const Balance& b = balance();
+    return curve(level, b.suitMax, b.suitLockTop, b.suitLockShape);
+}
+
+double suitSort(int level) {
+    const Balance& b = balance();
+    return curve(level, b.suitMax, b.suitSortTop, 1.0);
+}
+
+double rankLock(int level) {
+    const Balance& b = balance();
+    return curve(level, b.rankMax, b.rankLockTop, b.rankLockShape);
+}
+
+double lockChance(const Levels& lv, int card) {
+    // Suit and court upgrades stack: the card stays loose only if both fail.
+    const double s = suitLock(lv[suitOf(card)]);
+    const int ru = rankUpgradeFor(rankOf(card));
+    const double r = ru >= 0 ? rankLock(lv[ru]) : 0.0;
+    return 1.0 - (1.0 - s) * (1.0 - r);
+}
+
+double sortChance(const Levels& lv, int suit) { return suitSort(lv[suit]); }
+
+DealTiming dealTiming(int speedLevel) {
+    const Balance& b = balance();
+    const double t = std::clamp(static_cast<double>(speedLevel) / b.speedMax, 0.0, 1.0);
+    DealTiming d{};
+    d.interval = b.intervalStart * std::pow(b.intervalEnd / b.intervalStart, t);
+    d.flight = std::clamp(d.interval * 2.4, 0.10, 0.42);
+    d.flip = std::clamp(d.interval * 1.3, 0.08, 0.22);
+    d.gather = std::clamp(d.interval * 1.6, 0.10, 0.28);
+    d.riffle = std::clamp(d.interval * 2.2, 0.12, 0.40);
+    d.autoPause = std::clamp(d.interval * 5.0, 0.35, 1.0);
+    return d;
+}
+
+DealOdds dealOdds(const Levels& lv) {
+    DealOdds o;
+    for (int c = 0; c < kCards; ++c) o.lock[c] = lockChance(lv, c);
+    for (int s = 0; s < kSuits; ++s) o.sort[s] = sortChance(lv, s);
+    return o;
+}
+
+Arrangement generateDeal(const Levels& lv, Rng& rng) { return generateDeal(dealOdds(lv), rng); }
+
+Arrangement generateDeal(const DealOdds& odds, Rng& rng) {
+    Arrangement at;
+    at.fill(-1);
+
+    // 1. Locks.
+    int loose[kCards];
+    int nLoose = 0;
+    for (int c = 0; c < kCards; ++c) {
+        if (rng.chance(odds.lock[c])) at[c] = static_cast<int8_t>(c);
+        else loose[nLoose++] = c;
+    }
+
+    // 2. Sorting. A position is free exactly when its own card is loose, so a
+    // suit's section has as many free slots as that suit has loose cards, and
+    // only that suit's cards can take them here: a sorted card always fits.
+    int rest[kCards];
+    int nRest = 0;
+    for (int i = nLoose - 1; i > 0; --i) std::swap(loose[i], loose[rng.below(i + 1)]);
+    for (int i = 0; i < nLoose; ++i) {
+        const int c = loose[i];
+        const int s = suitOf(c);
+        if (rng.chance(odds.sort[s])) {
+            int free[kRanks];
+            int nFree = 0;
+            for (int p = s * kRanks; p < (s + 1) * kRanks; ++p)
+                if (at[p] < 0) free[nFree++] = p;
+            if (nFree > 0) {  // always true, kept as a guard
+                at[free[rng.below(nFree)]] = static_cast<int8_t>(c);
+                continue;
+            }
+        }
+        rest[nRest++] = c;
+    }
+
+    // 3. A fair shuffle of whatever is left into the gaps.
+    for (int i = nRest - 1; i > 0; --i) std::swap(rest[i], rest[rng.below(i + 1)]);
+    int k = 0;
+    for (int p = 0; p < kCards; ++p)
+        if (at[p] < 0) at[p] = static_cast<int8_t>(rest[k++]);
+    return at;
+}
+
+bool isValidArrangement(const Arrangement& at) {
+    std::array<bool, kCards> seen{};
+    for (int p = 0; p < kCards; ++p) {
+        const int c = at[p];
+        if (c < 0 || c >= kCards || seen[c]) return false;
+        seen[c] = true;
+    }
+    return true;
+}
+
+DealResult scoreDeal(const Arrangement& at) {
+    const Balance& b = balance();
+    DealResult r;
+    r.at = at;
+    int run = 0;
+    std::array<int, kSuits> exactInSuit{};
+    for (int p = 0; p < kCards; ++p) {
+        const int c = at[p];
+        CardResult& cr = r.cards[p];
+        if (c == p) {
+            ++run;
+            cr.match = kExact;
+            cr.combo = static_cast<uint8_t>(run);
+            cr.points = b.exactPoints * run;
+            ++r.exact;
+            ++exactInSuit[suitOf(p)];
+            r.bestCombo = std::max(r.bestCombo, run);
+        } else {
+            run = 0;
+            if (suitOf(c) == suitOf(p)) {
+                cr.match = kSuitMatch;
+                cr.points = b.suitPoints;
+                ++r.suitOnly;
+            } else if (rankOf(c) == rankOf(p)) {
+                cr.match = kRankMatch;
+                cr.points = b.rankPoints;
+                ++r.rankOnly;
+            }
+        }
+        // The last slot of a section decides whether the whole suit landed.
+        if (rankOf(p) == kRanks - 1 && exactInSuit[suitOf(p)] == kRanks) {
+            cr.completesSuit = true;
+            cr.bonus = b.suitBonus;
+            r.suitComplete[suitOf(p)] = true;
+            ++r.suitsCompleted;
+        }
+        r.total += cr.points + cr.bonus;
+    }
+    r.perfect = r.exact == kCards;
+    return r;
+}
+
+double perfectProbability(const Levels& lv) {
+    // For each suit, u = its loose cards (they own exactly the u free slots in
+    // its section). Of those, m are sorted: the m sorted cards land on their own
+    // slots with probability (u-m)!/u!. The r = u-m unsorted cards from every
+    // suit are then shuffled together: all right with probability 1/(sum r)!.
+    // w[r] gathers P(u) * P(m | u) * (u-m)!/u! for each suit, and the suits
+    // are combined by convolution over r.
+    std::array<double, kCards + 1> total{};
+    total[0] = 1;
+    int span = 0;
+    for (int s = 0; s < kSuits; ++s) {
+        std::array<double, kRanks + 1> pu{};
+        pu[0] = 1;
+        for (int i = 0; i < kRanks; ++i) {
+            const double p = lockChance(lv, s * kRanks + i);
+            for (int u = i + 1; u >= 0; --u)
+                pu[u] = pu[u] * p + (u > 0 ? pu[u - 1] * (1 - p) : 0.0);
+        }
+        const double q = sortChance(lv, s);
+        std::array<double, kRanks + 1> w{};
+        for (int u = 0; u <= kRanks; ++u) {
+            if (pu[u] == 0) continue;
+            for (int m = 0; m <= u; ++m) {
+                const int r = u - m;
+                const double binom = factorial(u) / (factorial(m) * factorial(r)) * std::pow(q, m) * std::pow(1 - q, r);
+                w[r] += pu[u] * binom * factorial(r) / factorial(u);
+            }
+        }
+        std::array<double, kCards + 1> next{};
+        for (int n = 0; n <= span; ++n)
+            for (int r = 0; r <= kRanks; ++r) next[n + r] += total[n] * w[r];
+        total = next;
+        span += kRanks;
+    }
+    double p = 0;
+    for (int n = 0; n <= kCards; ++n) p += total[n] / factorial(n);
+    return std::min(1.0, p);
+}
+
+double uniformPerfectProbability() { return 1.0 / factorial(kCards); }
+
+bool isMaxed(const GameState& s, int u) { return s.lv[u] >= maxLevel(u); }
+
+bool canAfford(const GameState& s, int u) { return !isMaxed(s, u) && s.points >= upgradeCost(u, s.lv[u]); }
+
+bool purchase(GameState& s, int u) {
+    if (!canAfford(s, u)) return false;
+    s.points -= upgradeCost(u, s.lv[u]);
+    ++s.lv[u];
+    if (u == kAuto) s.autoDeal = true;
+    return true;
+}
+
+void creditCard(GameState& s, const CardResult& r) {
+    const double gain = r.points + r.bonus;
+    s.points += gain;
+    s.stats.earned += gain;
+}
+
+void recordDealStats(GameState& s, const DealResult& r) {
+    Stats& st = s.stats;
+    ++st.deals;
+    st.exactCards += r.exact;
+    st.bestExact = std::max(st.bestExact, r.exact);
+    st.bestCombo = std::max(st.bestCombo, r.bestCombo);
+    st.suitsCompleted += r.suitsCompleted;
+    if (r.perfect) {
+        ++st.perfectDecks;
+        if (s.firstPerfectDeal == 0) {
+            s.firstPerfectDeal = st.deals;
+            s.firstPerfectTime = st.playSeconds;
+        }
+    }
+    s.history.push_back(static_cast<uint8_t>(r.exact));
+    if (s.history.size() > static_cast<size_t>(kHistory)) s.history.erase(s.history.begin());
+}
+
+void applyDeal(GameState& s, const DealResult& r) {
+    for (const CardResult& c : r.cards) creditCard(s, c);
+    recordDealStats(s, r);
+}
+
+} // namespace fc

@@ -1,0 +1,359 @@
+# Soak test: a long session at full speed that visits every screen, many
+# window sizes, every tooltip area and extreme numbers. Build with
+# sanitizers and run it to catch memory errors and undefined behaviour:
+#   52Cards --script tests/soak.txt --data <empty dir> --seed 7 --no-audio
+# (under xvfb-run, use a large screen, e.g. -s "-screen 0 3840x2160x24").
+# Keys need a frame each ("wait 2" between presses), like a real player.
+window 1280 720
+wait 5
+expect screen title
+# Hover all over the title screen.
+move 40 40
+wait 2
+move 320 150
+wait 2
+move 320 190
+wait 2
+move 320 230
+wait 2
+move 320 270
+wait 2
+move 600 340
+wait 2
+key DOWN
+wait 2
+key DOWN
+wait 2
+key UP
+wait 2
+key ESCAPE
+wait 2
+key UP
+wait 2
+key UP
+wait 2
+key UP
+wait 2
+key UP
+wait 2
+key ENTER
+wait 10
+expect screen table
+
+# --- Early game: deal by hand, then buy with keys.
+key SPACE
+wait 900
+expect deals 1
+perfect
+key SPACE
+wait 1200
+expect deals 2
+expect overlay win
+key ENTER
+wait 5
+expect overlay none
+points 1000000000
+key 1
+wait 2
+key 2
+wait 2
+key 3
+wait 2
+key 4
+wait 2
+key 5
+wait 2
+key 6
+wait 2
+key 7
+wait 2
+key 8
+wait 2
+expect level hearts 1
+expect level aces 1
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+key 9
+wait 2
+expect level speed 15
+key 0
+wait 2
+expect auto on
+
+# --- Auto-deal at full speed with tooltips everywhere.
+wait 600
+move 20 300
+wait 30
+move 100 300
+wait 30
+move 200 300
+wait 30
+move 300 300
+wait 30
+move 400 300
+wait 30
+move 500 300
+wait 30
+move 620 300
+wait 30
+move 60 200
+wait 30
+move 200 200
+wait 30
+move 330 200
+wait 30
+move 470 200
+wait 30
+move 600 200
+wait 30
+move 60 260
+wait 30
+move 200 260
+wait 30
+move 330 260
+wait 30
+move 470 260
+wait 30
+move 600 260
+wait 30
+move 300 40
+wait 30
+move 520 40
+wait 30
+move 200 60
+wait 30
+move 330 120
+wait 30
+move 550 120
+wait 30
+
+# --- Late game: high levels, more purchases, keep dealing.
+level hearts 18
+level diamonds 18
+level clubs 18
+level spades 18
+level jacks 13
+level queens 13
+level kings 13
+level aces 13
+key 1
+wait 2
+key 2
+wait 2
+key 3
+wait 2
+key 4
+wait 2
+key 5
+wait 2
+key 6
+wait 2
+key 7
+wait 2
+key 8
+wait 2
+wait 900
+level hearts 20
+level diamonds 20
+level clubs 20
+level spades 20
+level jacks 15
+level queens 15
+level kings 15
+level aces 15
+key 1
+wait 600
+move 330 200
+wait 30
+move 470 260
+wait 30
+
+# --- Every window shape the canvas supports, with hovering.
+window 640 360
+wait 30
+move 100 300
+wait 30
+move 500 200
+wait 30
+window 1920 1080
+wait 30
+move 330 200
+wait 30
+window 2560 1080
+wait 30
+move 700 300
+wait 30
+move 800 200
+wait 30
+window 1280 800
+wait 30
+move 330 380
+wait 30
+window 800 600
+wait 30
+move 400 500
+wait 30
+window 1024 768
+wait 30
+window 3840 2160
+wait 30
+move 330 200
+wait 30
+window 1366 768
+wait 30
+window 1920 1200
+wait 30
+window 1280 720
+wait 30
+
+# --- Reduced motion, no shake.
+setting motion 1
+setting shake 0
+wait 600
+setting motion 0
+setting shake 1
+wait 300
+
+# --- Huge numbers in every readout.
+points 1e15
+stat deals 123456789
+stat best 51
+stat run 50
+stat suits 99999999
+stat time 360000000
+move 300 40
+wait 30
+move 600 260
+wait 30
+points 1e300
+wait 60
+points 0
+wait 60
+
+# --- Every overlay, driven by keys. Esc shows the focus on Resume at once.
+auto off
+wait 400
+key ESCAPE
+wait 5
+expect overlay pause
+key DOWN
+wait 2
+key ENTER
+wait 5
+expect overlay help
+key ESCAPE
+wait 5
+expect overlay pause
+key DOWN
+wait 2
+key DOWN
+wait 2
+key ENTER
+wait 5
+expect overlay settings
+# Music: up, down. Sound effects: down three, up one.
+key RIGHT
+wait 2
+key LEFT
+wait 2
+key DOWN
+wait 2
+key LEFT
+wait 2
+key LEFT
+wait 2
+key LEFT
+wait 2
+key RIGHT
+wait 2
+# Full screen on and off, screen shake off and on, reduced motion on and off.
+key DOWN
+wait 2
+key ENTER
+wait 20
+key ENTER
+wait 20
+key DOWN
+wait 2
+key ENTER
+wait 2
+key ENTER
+wait 2
+key DOWN
+wait 2
+key ENTER
+wait 2
+key ENTER
+wait 2
+# Back button.
+key DOWN
+wait 2
+key ENTER
+wait 5
+expect overlay pause
+key ESCAPE
+wait 5
+expect overlay none
+menu confirm
+wait 5
+expect overlay confirm
+key ESCAPE
+wait 5
+expect overlay none
+
+# --- Another perfect deal: celebrated, but the win screen shows only once.
+perfect
+key SPACE
+wait 1200
+expect overlay none
+
+# --- Full screen on and off.
+key F11
+wait 30
+key F11
+wait 30
+
+# --- Title and back, then a brand new game.
+go title
+wait 30
+expect screen title
+key ENTER
+wait 10
+expect screen table
+go new
+wait 10
+expect screen table
+expect deals 0
+expect level hearts 0
+key SPACE
+wait 900
+expect deals 1
+quit
