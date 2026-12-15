@@ -16,7 +16,8 @@ option(FC_BUILD_TOOLS "Build the unit tests and the balance simulator" ON)
 add_library(fc_core STATIC
   src/core/rules.cpp
   src/core/format.cpp
-  src/core/save.cpp)
+  src/core/save.cpp
+  src/core/facts.cpp)
 target_include_directories(fc_core PUBLIC src/core)
 if(MSVC)
   target_compile_options(fc_core PRIVATE /W4)

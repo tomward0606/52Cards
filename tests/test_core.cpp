@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 
+#include "../src/core/facts.hpp"
 #include "../src/core/format.hpp"
 #include "../src/core/rules.hpp"
 #include "../src/core/save.hpp"
@@ -494,6 +495,96 @@ static void testMetaSave() {
           bad.meta.back == kBackClassic);
 }
 
+static void testPlainNumbers() {
+    CHECK_EQ_STR(namedNumber(771142.4), "771,142");
+    CHECK_EQ_STR(namedNumber(999999999999999.0), "999,999,999,999,999");
+    CHECK_EQ_STR(namedNumber(1e15), "1.00 quadrillion");
+    CHECK_EQ_STR(namedNumber(8.0658175170943878e67), "80.7 unvigintillion");
+    CHECK_EQ_STR(namedNumber(9.9996e17), "1.00 quintillion");  // rounding moves up a scale
+    CHECK_EQ_STR(namedNumber(1e120), "1.00e120");             // past the named scales
+    CHECK_EQ_STR(scaleName(8.07e67), "unvigintillion");
+    CHECK_EQ_STR(scaleName(5000), "");
+
+    CHECK_EQ_STR(roughNumber(481.2), "481");
+    CHECK_EQ_STR(roughNumber(72724), "72,700");
+    CHECK_EQ_STR(roughNumber(1.3457e9), "1.35 billion");
+    CHECK_EQ_STR(roughNumber(2.1e51), "2.10 sexdecillion");
+
+    CHECK_EQ_STR(fullDigits(9.18e11), "918,000,000,000");
+    const std::string big = fullDigits(1.0 / uniformPerfectProbability());
+    CHECK(big.size() == 90 && big.rfind("80,658,200,000", 0) == 0);
+    const std::string exact = factorial52Digits();
+    CHECK(exact.size() == 90 && exact.rfind("80,658,175,170,943,878,571,660,636", 0) == 0);
+    CHECK(exact.substr(exact.size() - 15) == "000,000,000,000");  // 52! ends in 12 zeros
+
+    CHECK_EQ_STR(oddsWords(0.15).number, "15%");
+    CHECK(oddsWords(0.15).scale.empty());
+    CHECK_EQ_STR(oddsWords(1.0 / 771142.0).joined(), "1 in 771,142");
+    CHECK_EQ_STR(oddsWords(uniformPerfectProbability()).number, "1 in 80.7");
+    CHECK_EQ_STR(oddsWords(uniformPerfectProbability()).scale, "unvigintillion");
+    CHECK_EQ_STR(oddsWords(0).number, "never");
+
+    CHECK_EQ_STR(waitWords(1), "1 second");
+    CHECK_EQ_STR(waitWords(42), "42 seconds");
+    CHECK_EQ_STR(waitWords(600), "10 minutes");
+    CHECK_EQ_STR(waitWords(30 * 3600), "30.0 hours");
+    CHECK_EQ_STR(waitWords(3 * 86400), "3 days");
+    CHECK_EQ_STR(waitWords(41 * 86400), "41 days");
+    CHECK_EQ_STR(waitWords(1200 * 365.25 * 86400), "1,200 years");
+    CHECK_EQ_STR(waitWords(4.3e7 * 365.25 * 86400), "43.0 million years");
+    CHECK_EQ_STR(waitWords(1.0 / uniformPerfectProbability()), "2.56 novemdecillion years");
+    CHECK_EQ_STR(waitWords(1e305), "forever");
+}
+
+static bool printableAscii(const std::string& s) {
+    for (unsigned char c : s)
+        if (c < 32 || c > 126) return false;
+    return true;
+}
+
+static void testFacts() {
+    CHECK(factCount() >= 50);
+    for (int i = 0; i < factCount(); ++i) {
+        const Fact& f = fact(i);
+        CHECK(f.odds >= 2 && !f.text.empty() && printableAscii(f.text) && f.source && *f.source);
+        if (i > 0) CHECK(fact(i - 1).odds <= f.odds);  // sorted, for brackets
+    }
+    CHECK(deckSizeForOdds(3628800) == 10);
+    CHECK(deckSizeForOdds(1.0 / uniformPerfectProbability()) == 52);
+    CHECK_EQ_STR(timesInARow(8.02), "8");
+    CHECK_EQ_STR(capitalized("rolling a six"), "Rolling a six");
+
+    // Something to say at every magnitude, never the same line twice running,
+    // and only characters the game's font can draw.
+    FactPicker a(42), b(42), c(43);
+    int differ = 0;
+    for (double L = 0.8; L <= 68; L += 0.37) {
+        const double p = std::max(std::pow(10.0, -L), uniformPerfectProbability());
+        std::string last;
+        for (int i = 0; i < 12; ++i) {
+            const Comparison x = a.next(p, 2.0);
+            CHECK(!x.text.empty() && printableAscii(x.text) && x.text != last);
+            CHECK(x.factId >= -1 && x.factId < factCount());
+            last = x.text;
+            CHECK_EQ_STR(b.next(p, 2.0).text, x.text);  // the same seed tells the same story
+            differ += c.next(p, 2.0).text != x.text;
+        }
+    }
+    CHECK(differ > 100);  // another seed tells a different one
+
+    // Seen facts and the seed survive a save.
+    GameState s;
+    s.meta.factSeed = 0xABCDEF0123456789ull;
+    markFactSeen(s.meta, 3);
+    markFactSeen(s.meta, 70);
+    GameState t;
+    CHECK(deserializeGame(serializeGame(s), t));
+    CHECK(t.meta.factSeed == 0xABCDEF0123456789ull && factSeen(t.meta, 3) && factSeen(t.meta, 70) &&
+          !factSeen(t.meta, 4));
+    markFactSeen(t.meta, 500);  // out of range: ignored
+    CHECK(!factSeen(t.meta, 500));
+}
+
 int main() {
     std::printf("52 Cards core tests\n");
     testNames();
@@ -511,6 +602,8 @@ int main() {
     testTalentsAndRules();
     testMetaSave();
     testFormatting();
+    testPlainNumbers();
+    testFacts();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

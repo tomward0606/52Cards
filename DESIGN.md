@@ -20,7 +20,7 @@ with the rules in an engine-free core library.
 | UX | Tooltips with before → after numbers, hints, keyboard and gamepad | No key remapping, no UI scale option |
 | Accessibility | Symbols as well as colours, reduced motion, shake toggle | No colour-blind palette, no localisation |
 | Platforms | Linux and Windows builds made; core runs anywhere | Windows exe not run yet; macOS untested (§6) |
-| Quality | 383 unit checks, 3 scripted game tests, sanitizer-clean | – |
+| Quality | 7,300+ unit checks, 3 scripted game tests, sanitizer-clean | – |
 
 ## 2. Technology
 
@@ -163,8 +163,12 @@ three jobs:
 
 ### 3.4 Odds and the sense of progress
 
-The odds readout is the game's main motivator. It starts at **1 in
-8.07×10⁶⁷**, with an expected wait of 2.6×10⁶⁰ years, and ends at **15%**.
+The odds readout is the game's main motivator. It starts at **1 in 80.7
+unvigintillion** (every digit of 52! on hover), with an expected wait of
+2.56 novemdecillion years at one deal a second, and ends at **15%**. Below
+a quadrillion it shows every digit. A comparison line under it ("Like
+flipping heads 226 times in a row") changes as the odds fall; see
+[docs/REDESIGN.md](docs/REDESIGN.md) §3.
 A log-scale bar shows the distance travelled, and every upgrade tooltip
 shows the odds before and after. With all suits and Tidy Piles at level L and the court
 cards at the same share of their maximum:

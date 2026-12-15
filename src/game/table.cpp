@@ -19,6 +19,9 @@ namespace {
 constexpr int kIdShuffle = 100;
 constexpr int kIdAuto = 101;
 constexpr int kIdMenu = 102;
+constexpr int kIdFact = 103;
+constexpr int kFactW = 330;      // widest a comparison line may be
+constexpr float kFactSeconds = 24;
 constexpr int kIdUpgrade = 110;  // + upgrade index
 
 constexpr float kPi = 3.14159265f;
@@ -82,6 +85,26 @@ void TableScreen::enter() {
     rate_ = 0;
     refresh();
     oddsLogShown_ = std::log10(std::max(odds_, 1e-300));
+
+    // Each save tells its own stories: the comparisons follow its own seed.
+    fc::GameState& g = app_.game;
+    if (g.meta.factSeed == 0) g.meta.factSeed = (app_.seed * 0x9E3779B97F4A7C15ull) | 1;
+    facts_.reseed(g.meta.factSeed ^ (static_cast<uint64_t>(g.stats.deals + g.meta.deals) * 0xD1B54A32D192ED03ull));
+    nextFact();
+}
+
+void TableScreen::nextFact() {
+    // Try a few: a line has to fit in two rows under the odds.
+    for (int tries = 0; tries < 8; ++tries) {
+        fact_ = facts_.next(odds_, cycleSeconds());
+        factLines_ = font::wrap(fact_.text, kFactW);
+        if (factLines_.size() <= 2) break;
+    }
+    if (factLines_.size() > 2) factLines_.resize(2);
+    fc::markFactSeen(app_.game.meta, fact_.factId);
+    factOdds_ = odds_;
+    factTimer_ = kFactSeconds;
+    factAge_ = 0;
 }
 
 void TableScreen::settle() { dealer_.finishNow(*this); }
@@ -197,6 +220,11 @@ void TableScreen::update(float dt) {
     for (float& f : flash_) f = std::max(0.0f, f - dt * 2.5f);
     for (float& f : denied_) f = std::max(0.0f, f - dt * 3.0f);
     for (float& f : shimmer_) f = std::max(0.0f, f - dt * 1.6f);
+    // A new comparison every so often, and as soon as the odds have moved.
+    factTimer_ -= dt;
+    factAge_ += dt;
+    const bool oddsMoved = std::fabs(std::log10(std::max(odds_, 1e-300)) - std::log10(std::max(factOdds_, 1e-300))) > 0.3;
+    if (factTimer_ <= 0 || (oddsMoved && factAge_ > 1.5f)) nextFact();
     gainBump_ = std::max(0.0f, gainBump_ - dt * 8.0f);
 
     // The odds readout glides to its new value so an upgrade is felt.
@@ -769,10 +797,13 @@ void TableScreen::drawSummary() {
 void TableScreen::drawOdds() {
     const int right = L.oddsRight, y = L.sumY;
     font::drawRight("PERFECT DEAL ODDS", right, y, pal::onSkyMuted);
+    // "1 in 80.7" big, then the scale word ("unvigintillion") small beside it.
     const double shownP = std::pow(10.0, oddsLogShown_);
-    const std::string value = widget::oddsString(shownP);
-    const int vw = font::width(value, font::Big);
-    font::drawOutline(value, right - vw, y + 11, pal::goldLight, pal::ink, font::Big);
+    const fc::OddsWords ow = fc::oddsWords(shownP);
+    const int sw = ow.scale.empty() ? 0 : font::width(ow.scale) + 4;
+    const int vw = font::width(ow.number, font::Big);
+    font::drawOutline(ow.number, right - sw - vw, y + 11, pal::goldLight, pal::ink, font::Big);
+    if (!ow.scale.empty()) font::drawRight(ow.scale, right, y + 18, pal::goldLight);
 
     // Progress from 1 in 52! (empty) to certainty (full), on a log scale.
     const int bw = 168, bx = right - bw, by = y + 31;
@@ -785,24 +816,62 @@ void TableScreen::drawOdds() {
     for (int i = 1; i < 7; ++i) art::rect(bx + (bw * i) / 7, by + 1, 1, 4, pal::alpha(pal::ink, 0.35f));
 
     const double wait = cycleSeconds() / std::max(odds_, 1e-300);
-    const std::string w = "Expected wait: " + widget::waitString(wait);
-    font::drawRight(w, right, y + 41, pal::onSkyMuted);
+    font::drawRight("Expected wait: " + fc::waitWords(wait), right, y + 41, pal::onSkyMuted);
 
+    // The full number, written out, for the curious.
     const fc::GameState& g = app_.game;
-    ui::tipArea(ui::Rect{right - 180, y, 180, 50},
-                {{"Chance the next deal is perfect", pal::ink},
-                 {widget::oddsString(odds_), pal::goldDark},
-                 {"", pal::ink},
-                 {"With no upgrades it is 1 in 52! = " + widget::oddsString(fc::uniformPerfectProbability()) +
-                      ". At one deal a second that would take " +
-                      widget::waitString(1.0 / fc::uniformPerfectProbability()) + ".",
-                  pal::ink2},
-                 {"", pal::ink},
-                 {"At your pace (" + fc::secondsText(cycleSeconds()) + " a deal) you can expect one in about " +
-                      widget::waitString(wait) + ".",
-                  pal::ink2},
-                 {g.stats.perfectDecks > 0 ? "Perfect decks so far: " + fc::withCommas(g.stats.perfectDecks) : "",
-                  pal::goldDark}});
+    const bool atStart = odds_ == fc::uniformPerfectProbability();
+    const std::string digits = atStart ? fc::factorial52Digits() : fc::fullDigits(1.0 / std::max(odds_, 1e-300));
+    std::vector<ui::TipLine> tip = {{"Chance the next deal is perfect", pal::ink}, {fc::oddsWords(odds_).joined(), pal::goldDark}};
+    if (odds_ < 0.01) {
+        tip.push_back({"", pal::ink});
+        tip.push_back({atStart ? "Every digit (exactly 52!):" : "Written out in full:", pal::muted});
+        // Six groups of digits to a line, breaking only after a comma.
+        std::string line = "1 in ";
+        int groups = 0;
+        size_t start = 0;
+        while (start < digits.size()) {
+            size_t comma = digits.find(',', start);
+            const size_t end = comma == std::string::npos ? digits.size() : comma + 1;
+            line += digits.substr(start, end - start);
+            start = end;
+            if (++groups == 6 || start >= digits.size()) {
+                tip.push_back({line, pal::ink2});
+                line = "     ";
+                groups = 0;
+            }
+        }
+    }
+    tip.push_back({"", pal::ink});
+    tip.push_back({"At your pace (" + fc::secondsText(cycleSeconds()) + " a deal) you can expect one in about " +
+                       fc::waitWords(wait) + ".",
+                   pal::ink2});
+    if (g.stats.perfectDecks > 0) tip.push_back({"Perfect decks so far: " + fc::withCommas(g.stats.perfectDecks), pal::goldDark});
+    ui::tipArea(ui::Rect{right - 180, y, 180, 50}, tip);
+
+    // The comparison: fades in, and changes on a click.
+    const int lh = 9, fy = y + 53;
+    const int fwMax = [&] {
+        int m = 0;
+        for (const std::string& l : factLines_) m = std::max(m, font::width(l));
+        return m;
+    }();
+    const ui::Rect fr{right - fwMax - 2, fy - 1, fwMax + 4, lh * static_cast<int>(factLines_.size()) + 1};
+    const ui::State fs = ui::item(kIdFact, fr);
+    const float a = std::clamp(factAge_ * 2.5f, 0.0f, 1.0f);
+    for (size_t i = 0; i < factLines_.size(); ++i)
+        font::drawRight(factLines_[i], right, fy + static_cast<int>(i) * lh,
+                        pal::alpha(fs.hover ? pal::white : pal::onSky, a));
+    if (fs.clicked) {
+        audio::play(audio::Click, 0.6f);
+        nextFact();
+    }
+    int seen = 0;
+    for (int i = 0; i < fc::factCount(); ++i) seen += fc::factSeen(g.meta, i);
+    std::vector<ui::TipLine> ft = {{"Odd facts", pal::ink}, {"Click for another comparison.", pal::ink2}};
+    if (fact_.factId >= 0) ft.push_back({std::string("Source: ") + fc::fact(fact_.factId).source, pal::muted});
+    ft.push_back({"Facts found: " + std::to_string(seen) + " of " + std::to_string(fc::factCount()), pal::goldDark});
+    ui::tip(kIdFact, ft);
 }
 
 void TableScreen::drawTopBar() {

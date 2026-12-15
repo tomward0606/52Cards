@@ -3,7 +3,9 @@
 #pragma once
 #include <array>
 #include <string>
+#include <vector>
 
+#include "../core/facts.hpp"
 #include "../core/rng.hpp"
 #include "../core/rules.hpp"
 #include "dealer.hpp"
@@ -63,6 +65,7 @@ private:
     const Expect& nextExpect(int u);
     double cycleSeconds() const;
     std::string hint() const;
+    void nextFact();  // pick a new comparison for the odds readout
 
     int slotX(int p) const;
     Vector2 deckTop() const;
@@ -101,6 +104,13 @@ private:
     int bestBefore_ = 0;
 
     double odds_ = 0, oddsLogShown_ = -68;
+
+    // The comparison under the odds ("Same odds as ..."), and when to change it.
+    fc::FactPicker facts_;
+    fc::Comparison fact_;
+    std::vector<std::string> factLines_;
+    float factTimer_ = 0, factAge_ = 0;
+    double factOdds_ = 0;
     Expect expect_;
     std::array<Expect, fc::kUpgradeCount> next_{};
     std::array<bool, fc::kUpgradeCount> nextValid_{};

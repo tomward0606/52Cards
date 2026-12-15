@@ -1,7 +1,7 @@
 # 52 Cards: redesign proposals (for discussion)
 
 Status: **agreed**; being built in the order of §5.6. Built so far: §4
-option A (Tidy Piles). This doc covers four requests:
+option A (Tidy Piles) and §3 (the odds readout; see §3's "As built"). This doc covers four requests:
 
 1. A look of its own: keep the pixel art, the cuteness and the chill music,
    but move away from Balatro.
@@ -354,6 +354,35 @@ almost exactly a Mega Millions ticket.
 
 Accuracy matters: every fixed fact gets a source before it ships, and
 contested numbers (clovers, sand) say "about" or "estimates vary".
+
+**As built** (`src/core/facts.cpp`, `src/core/format.cpp`):
+
+- **The readout:** "1 in 80.7 *unvigintillion*" (scale word in small
+  type). Below a quadrillion it shows every digit: `1 in 782,227,275,009,833`.
+- **Full digits:** hovering the odds shows all of them; at the start these
+  are exactly 52!. The title screen prints 52! in full.
+- **Waits** are in plain units: "29.4 novemdecillion years".
+- **One comparison line** under the odds. It changes every 24 seconds, as
+  soon as an upgrade moves the odds, or on a click. Its tooltip gives the
+  source and "facts found".
+- **59 fixed facts**: 46 sourced ones plus 13 "cat on a keyboard" phrases.
+  The data is compiled in, not a text file, so nothing can go missing from
+  a package.
+- **Generators**, so every magnitude has lines:
+  - in a row: heads, sixes, Ace of Spades, birthdays, PINs, royal
+    flushes, lightning, lotteries, perfect bridge deals;
+  - a perfect shuffle of an N-card deck;
+  - wait measured against 20 time spans, from a cup of tea to the last
+    stars burning out;
+  - "if everyone on Earth dealt too";
+  - "half the time within N deals".
+- **Variety:** about 4 wordings per line. Each save has its own seed, the
+  last 16 lines aren't repeated, and the facts seen are counted in the
+  Collection.
+- **Accuracy:** a repeat line only shows when the whole number of repeats
+  lands within a factor of about 3 of the true odds.
+- **Not built yet:** a page in the Collection to read the facts found
+  (only the count is shown).
 
 ---
 

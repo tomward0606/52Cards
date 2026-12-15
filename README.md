@@ -166,7 +166,7 @@ ctest --test-dir build --output-on-failure
 
 | Test | What it does |
 |---|---|
-| `core_rules` | 383 checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation, scoring, prices, saves, number formatting, sealing, talents and House Rules |
+| `core_rules` | 7,300+ checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation, scoring, prices, saves, number formatting, sealing, talents, House Rules, Tidy Piles, and the odd-facts picker at every magnitude |
 | `game_smoke` | Starts the real game and plays it from `tests/smoke.txt` with clicks and keys: deal, buy, auto-deal, pause, settings, title screen, a perfect deck and the win screen (22 checks) |
 | `game_endgame` | Plays the endgame from `tests/endgame.txt`: seal decks, buy talents, play a House Rule, pick a card back, and reload it all from the save (39 checks) |
 | `game_soak` | A long session (`tests/soak.txt`): every screen and menu, ten window sizes, full screen, tooltips everywhere, extreme numbers (25 checks; about 2 minutes, labelled `soak`; skip it with `ctest -LE soak`) |

@@ -25,6 +25,44 @@ std::string scientific(double v) {
     return buf;
 }
 
+// Short-scale names: index i is 10^(3i + 3).
+const char* const kScales[] = {
+    "thousand",         "million",          "billion",         "trillion",           "quadrillion",
+    "quintillion",      "sextillion",       "septillion",      "octillion",          "nonillion",
+    "decillion",        "undecillion",      "duodecillion",    "tredecillion",       "quattuordecillion",
+    "quindecillion",    "sexdecillion",     "septendecillion", "octodecillion",      "novemdecillion",
+    "vigintillion",     "unvigintillion",   "duovigintillion", "trevigintillion",    "quattuorvigintillion",
+    "quinvigintillion", "sexvigintillion",  "septenvigintillion", "octovigintillion", "novemvigintillion",
+    "trigintillion",    "untrigintillion",  "duotrigintillion",
+};
+constexpr int kScaleCount = static_cast<int>(sizeof kScales / sizeof kScales[0]);
+constexpr double kNamedFrom = 1e15;  // below this every digit is written out
+
+// For v >= kNamedFrom: the scale index and the value in that scale, rounded
+// to 3 significant figures ("80.7"). Returns -1 past the last scale.
+int scaleOf(double v, double& inScale) {
+    int e = static_cast<int>(std::floor(std::log10(v)));
+    double m = v / std::pow(10.0, e);
+    // Round to 3 significant figures first: 999.6 trillion becomes 1.00 quadrillion.
+    m = std::round(m * 100) / 100;
+    if (m >= 10) {
+        m /= 10;
+        ++e;
+    }
+    const int idx = e / 3 - 1;
+    if (idx < 0 || idx >= kScaleCount) return -1;
+    inScale = m * std::pow(10.0, e % 3);
+    return idx;
+}
+
+std::string threeFigures(double x) {
+    char buf[32];
+    if (x >= 100) std::snprintf(buf, sizeof buf, "%.0f", x);
+    else if (x >= 10) std::snprintf(buf, sizeof buf, "%.1f", x);
+    else std::snprintf(buf, sizeof buf, "%.2f", x);
+    return buf;
+}
+
 } // namespace
 
 std::string withCommas(int64_t n) {
@@ -138,6 +176,111 @@ std::string oddsPlain(double p) {
     const OddsText o = oddsText(p);
     if (o.isPercent || o.exponent == 0) return o.lead;
     return o.lead + "e" + std::to_string(o.exponent);
+}
+
+std::string namedNumber(double v) {
+    if (!(v == v)) return "?";
+    if (v < 0) return "-" + namedNumber(-v);
+    if (v < kNamedFrom) return withCommas(static_cast<int64_t>(std::llround(v)));
+    double x = 0;
+    const int idx = scaleOf(v, x);
+    if (idx < 0) return std::isfinite(v) ? scientific(v) : "infinity";
+    return threeFigures(x) + " " + kScales[idx];
+}
+
+std::string roughNumber(double v) {
+    if (!(v == v)) return "?";
+    if (v < 0) return "-" + roughNumber(-v);
+    if (v < 10000) return withCommas(static_cast<int64_t>(std::llround(std::max(v, 1.0))));
+    if (v < 1e6) {
+        const double step = std::pow(10.0, std::floor(std::log10(v)) - 2);
+        return withCommas(static_cast<int64_t>(std::llround(std::round(v / step) * step)));
+    }
+    double x = 0;
+    const int idx = scaleOf(v, x);
+    if (idx < 0) return std::isfinite(v) ? scientific(v) : "infinity";
+    return threeFigures(x) + " " + kScales[idx];
+}
+
+std::string scaleName(double v) {
+    if (!(v >= kNamedFrom)) return "";
+    double x = 0;
+    const int idx = scaleOf(v, x);
+    return idx < 0 ? "" : kScales[idx];
+}
+
+std::string fullDigits(double v) {
+    if (!(v >= 0) || !std::isfinite(v)) return "?";
+    if (v < kNamedFrom) return withCommas(static_cast<int64_t>(std::llround(v)));
+    const int e = static_cast<int>(std::floor(std::log10(v)));
+    int64_t lead = std::llround(v / std::pow(10.0, e - 5));  // six significant digits
+    int zeros = e - 5;
+    if (lead >= 1000000) {  // rounding carried into a seventh digit
+        lead /= 10;
+        ++zeros;
+    }
+    std::string digits = std::to_string(lead) + std::string(static_cast<size_t>(zeros), '0');
+    std::string out;
+    const int n = static_cast<int>(digits.size());
+    for (int i = 0; i < n; ++i) {
+        if (i > 0 && (n - i) % 3 == 0) out += ',';
+        out += digits[static_cast<size_t>(i)];
+    }
+    return out;
+}
+
+const char* factorial52Digits() {
+    return "80,658,175,170,943,878,571,660,636,856,403,766,975,289,505,440,883,277,824,000,000,000,000";
+}
+
+OddsWords oddsWords(double p) {
+    OddsWords o;
+    if (p >= 0.01) {
+        o.number = percentText(p);
+        return o;
+    }
+    if (!(p > 0)) {
+        o.number = "never";
+        return o;
+    }
+    const double x = 1.0 / p;
+    if (x < kNamedFrom) {
+        o.number = "1 in " + withCommas(static_cast<int64_t>(std::llround(x)));
+        return o;
+    }
+    double inScale = 0;
+    const int idx = scaleOf(x, inScale);
+    if (idx < 0) {
+        o.number = "1 in " + scientific(x);
+        return o;
+    }
+    o.number = "1 in " + threeFigures(inScale);
+    o.scale = kScales[idx];
+    return o;
+}
+
+std::string waitWords(double s) {
+    char buf[64];
+    if (!(s < 1e300)) return "forever";
+    if (s < 90) {
+        const int n = static_cast<int>(std::lround(std::max(1.0, s)));
+        return std::to_string(n) + (n == 1 ? " second" : " seconds");
+    }
+    if (s < 90 * 60) return std::to_string(std::lround(s / 60)) + " minutes";
+    const double hours = s / 3600;
+    if (hours < 48) {
+        std::snprintf(buf, sizeof buf, "%.1f hours", hours);
+        return buf;
+    }
+    const double days = hours / 24;
+    if (days < 730) return std::to_string(std::lround(days)) + " days";
+    const double years = days / 365.25;
+    if (years < 1e6) return withCommas(std::llround(years)) + " years";
+    // Millions and billions of years read better as words.
+    double inScale = 0;
+    const int idx = scaleOf(years, inScale);
+    if (idx < 0) return scientific(years) + " years";
+    return threeFigures(inScale) + " " + kScales[idx] + " years";
 }
 
 } // namespace fc

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/facts.hpp"
 #include "../core/format.hpp"
 #include "app.hpp"
 #include "art.hpp"
@@ -172,10 +173,9 @@ void TitleScreen::frame(float dt) {
     }
 
     if (!has) {
-        font::drawCentered("A deck can be ordered in 52! ways: about " +
-                               widget::oddsString(fc::uniformPerfectProbability()).substr(5) + ".",
-                           W / 2, by + bh + 16, pal::onSkyMuted);
-        font::drawCentered("Upgrades will tilt the odds. How long until a perfect deal?", W / 2, by + bh + 27,
+        font::drawCentered("A deck of cards can be ordered in 52! ways. That's", W / 2, by + bh + 16, pal::onSkyMuted);
+        font::drawCentered(fc::factorial52Digits(), W / 2, by + bh + 27, pal::onSky);
+        font::drawCentered("Upgrades will tilt the odds. How long until a perfect deal?", W / 2, by + bh + 38,
                            pal::onSkyMuted);
     }
     font::draw("v" FC_VERSION, 6, H - 12, pal::onSkyMuted);
@@ -684,6 +684,13 @@ void collectionMenu(App& app) {
     font::drawCentered("Play time " + fc::durationText(life) + kDot + fc::withCommas(lifeDeals) +
                            (lifeDeals == 1 ? " deal" : " deals") + kDot + fc::shortNumber(m.earned + g.stats.earned) + " points earned",
                        cx, y, pal::muted);
+    {
+        int seen = 0;
+        for (int f = 0; f < fc::factCount(); ++f) seen += fc::factSeen(m, f);
+        font::drawCentered("Odd facts found beside the odds: " + std::to_string(seen) + " of " +
+                               std::to_string(fc::factCount()),
+                           cx, y + 11, pal::muted);
+    }
     const int bw = 120;
     if (widget::button(1790, ui::Rect{cx - bw / 2, p.y + p.h - 28, bw, 20}, "Back", art::ButtonStyle::Gold)) goBack(app);
     else if (g_in.back) goBack(app);

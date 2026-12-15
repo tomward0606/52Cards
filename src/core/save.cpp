@@ -88,6 +88,8 @@ std::string serializeGame(const GameState& s) {
     o << "meta.perfects=" << m.perfects << "\n";
     o << "meta.earned=" << num(m.earned) << "\n";
     o << "meta.playSeconds=" << num(m.playSeconds) << "\n";
+    o << "meta.factSeed=" << m.factSeed << "\n";
+    o << "meta.factsSeen=" << m.factsSeen[0] << "," << m.factsSeen[1] << "\n";
     o << "meta.decks=" << m.decks.size() << "\n";
     // rule, first perfect (s), sealed at (s), deals, perfect decks, Seals paid
     for (size_t i = 0; i < m.decks.size(); ++i) {
@@ -176,6 +178,12 @@ bool deserializeGame(const std::string& text, GameState& out) {
     m.perfects = std::max<int64_t>(0, getI("meta.perfects", 0));
     m.earned = std::max(0.0, getD("meta.earned", 0));
     m.playSeconds = std::max(0.0, getD("meta.playSeconds", 0));
+    if (const auto* v = get("meta.factSeed")) m.factSeed = std::strtoull(v->c_str(), nullptr, 10);
+    if (const auto* v = get("meta.factsSeen")) {
+        const size_t comma = v->find(',');
+        m.factsSeen[0] = std::strtoull(v->substr(0, comma).c_str(), nullptr, 10);
+        if (comma != std::string::npos) m.factsSeen[1] = std::strtoull(v->substr(comma + 1).c_str(), nullptr, 10);
+    }
     const int64_t decks = std::clamp<int64_t>(getI("meta.decks", 0), 0, 100000);
     for (int64_t i = 0; i < decks; ++i) {
         const auto* v = get(("meta.deck." + std::to_string(i)).c_str());

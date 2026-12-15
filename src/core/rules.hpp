@@ -235,7 +235,17 @@ struct Meta {
     // Totals over sealed decks (add the current deck's Stats for lifetime).
     int64_t deals = 0, perfects = 0;
     double earned = 0, playSeconds = 0;
+    // Odd facts beside the odds: this save's own order of them, and which
+    // fixed facts (facts.hpp) the player has seen, for the Collection.
+    uint64_t factSeed = 0;  // 0 = not chosen yet
+    std::array<uint64_t, 2> factsSeen{};
 };
+inline bool factSeen(const Meta& m, int id) {
+    return id >= 0 && id < 128 && ((m.factsSeen[static_cast<size_t>(id / 64)] >> (id % 64)) & 1u);
+}
+inline void markFactSeen(Meta& m, int id) {
+    if (id >= 0 && id < 128) m.factsSeen[static_cast<size_t>(id / 64)] |= uint64_t{1} << (id % 64);
+}
 
 struct GameState {
     double points = 0;

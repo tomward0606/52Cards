@@ -73,43 +73,8 @@ std::string superscript(int n) {
     return out;
 }
 
-std::string oddsString(double p) {
-    const fc::OddsText t = fc::oddsText(p);
-    if (t.isPercent || t.exponent == 0) return t.lead;
-    return t.lead + "\xC3\x97" "10" + superscript(t.exponent);
-}
+std::string oddsString(double p) { return fc::oddsWords(p).joined(); }
 
-std::string waitString(double s) {
-    char buf[64];
-    if (!(s < 1e300)) return "forever";
-    if (s < 90) {
-        std::snprintf(buf, sizeof buf, "%d seconds", static_cast<int>(std::lround(std::max(1.0, s))));
-        return buf;
-    }
-    if (s < 90 * 60) {
-        std::snprintf(buf, sizeof buf, "%d minutes", static_cast<int>(std::lround(s / 60)));
-        return buf;
-    }
-    const double hours = s / 3600;
-    if (hours < 48) {
-        std::snprintf(buf, sizeof buf, "%.1f hours", hours);
-        return buf;
-    }
-    const double days = hours / 24;
-    if (days < 730) {
-        std::snprintf(buf, sizeof buf, "%d days", static_cast<int>(std::lround(days)));
-        return buf;
-    }
-    const double years = days / 365.25;
-    if (years < 1e6) return fc::wholeNumber(std::llround(years)) + " years";
-    int e = static_cast<int>(std::floor(std::log10(years)));
-    double m = std::round(years / std::pow(10.0, e) * 10) / 10;
-    if (m >= 10) {  // 9.96 rounds up to "10.0": write 1.0 with the next power instead
-        m = 1.0;
-        ++e;
-    }
-    std::snprintf(buf, sizeof buf, "%.1f", m);
-    return std::string(buf) + "\xC3\x97" "10" + superscript(e) + " years";
-}
+std::string waitString(double s) { return fc::waitWords(s); }
 
 } // namespace widget
