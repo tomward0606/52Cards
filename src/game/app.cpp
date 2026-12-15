@@ -50,7 +50,8 @@ void App::setFullscreen(bool on) {
 }
 
 void App::openOverlay(Overlay o) {
-    if (o == Overlay::Settings || o == Overlay::Help || o == Overlay::Workshop || o == Overlay::Collection)
+    if (o == Overlay::Settings || o == Overlay::Help || o == Overlay::Workshop || o == Overlay::Collection ||
+        o == Overlay::Album)
         returnTo = overlay;
     overlay = o;
 }

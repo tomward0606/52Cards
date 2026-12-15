@@ -22,7 +22,12 @@ constexpr int kIdMenu = 102;
 constexpr int kIdFact = 103;
 constexpr int kFactW = 330;      // widest a comparison line may be
 constexpr float kFactSeconds = 24;
+constexpr int kIdPack = 104;
+constexpr int kIdThrow = 105;
+constexpr int kIdPutBack = 106;
 constexpr int kIdUpgrade = 110;  // + upgrade index
+constexpr int kIdSlot = 200;     // + slot, while placing a sticker
+constexpr int kIdSticker = 300;  // + slot, a sticker on the row
 
 constexpr float kPi = 3.14159265f;
 constexpr int kPitch = 12;       // slot spacing
@@ -63,7 +68,8 @@ float easeInOut(float t) { return t < 0.5f ? 2 * t * t : 1 - 2 * (1 - t) * (1 - 
 
 } // namespace
 
-TableScreen::TableScreen(App& app) : app_(app), dealRng_(app.seed), fxRng_(app.seed ^ 0x5EEDF00Dull) {}
+TableScreen::TableScreen(App& app)
+    : app_(app), dealRng_(app.seed), fxRng_(app.seed ^ 0x5EEDF00Dull), packRng_(app.seed ^ 0x57C4E25ull) {}
 
 // ---------------------------------------------------------------- lifecycle
 
@@ -83,6 +89,9 @@ void TableScreen::enter() {
     firstSuitShown_ = false;
     rateBuckets_.fill(0);
     rate_ = 0;
+    heldFrom_ = -1;
+    wiggle_.fill(0);
+    packDenied_ = placeDenied_ = throwArmed_ = 0;
     refresh();
     oddsLogShown_ = std::log10(std::max(odds_, 1e-300));
 
@@ -91,6 +100,8 @@ void TableScreen::enter() {
     if (g.meta.factSeed == 0) g.meta.factSeed = (app_.seed * 0x9E3779B97F4A7C15ull) | 1;
     facts_.reseed(g.meta.factSeed ^ (static_cast<uint64_t>(g.stats.deals + g.meta.deals) * 0xD1B54A32D192ED03ull));
     nextFact();
+    // A pack was open when the game was saved: show it again.
+    if (!g.offer.empty() && fc::heldSticker(g) < 0) app_.openOverlay(Overlay::Pack);
 }
 
 void TableScreen::nextFact() {
@@ -120,20 +131,23 @@ void TableScreen::celebrateSeal(int seals) {
 }
 
 void TableScreen::refresh() {
-    odds_ = fc::perfectProbability(app_.game.lv);
+    dealOdds_ = fc::dealOdds(app_.game);
+    odds_ = fc::perfectProbability(dealOdds_);
     expect_ = expectFor(app_.game.lv);
     nextValid_.fill(false);
+    previewSlot_ = -2;
 }
 
 TableScreen::Expect TableScreen::expectFor(const fc::Levels& lv) const {
     // A fixed seed keeps the numbers steady from one look to the next, and
     // using the same seed for "now" and "next" makes the difference reliable.
     fc::Rng rng(12345);
-    const fc::DealOdds odds = fc::dealOdds(lv);
+    const fc::DealOdds odds = fc::dealOdds(app_.game, lv);
+    const fc::ScoreContext ctx = fc::scoreContext(app_.game);
     constexpr int kDeals = 1500;
     Expect e;
     for (int i = 0; i < kDeals; ++i) {
-        const fc::DealResult d = fc::scoreDeal(fc::generateDeal(odds, rng), fc::pointMultiplier(app_.game));
+        const fc::DealResult d = fc::scoreDeal(fc::generateDeal(odds, rng), ctx);
         e.exact += d.exact;
         e.points += d.total;
     }
@@ -154,7 +168,7 @@ const TableScreen::Expect& TableScreen::nextExpect(int u) {
 
 double TableScreen::cycleSeconds() const {
     const fc::DealTiming t = fc::dealTiming(app_.game.lv[fc::kSpeed]);
-    return t.dealSeconds() + (app_.game.autoDeal ? t.autoPause : 1.0);
+    return t.dealSeconds() + (app_.game.autoDeal ? t.autoPause * fc::stickerPauseFactor(app_.game) : 1.0);
 }
 
 // ---------------------------------------------------------------- update
@@ -171,6 +185,7 @@ void TableScreen::computeLayout() {
     L.deckY = ty + 22;
     L.shuffle = {L.rowX + 26, ty + 14, 104, 26};
     L.autoSw = {L.rowX + 26, ty + 46, 104, 15};
+    L.pack = {L.rowX + 26, ty + 64, 104, 15};
     L.menu = {L.W - 24, 7, 18, 18};
     L.sumX = L.rowX + 146;
     L.sumY = ty + 12;
@@ -184,6 +199,14 @@ void TableScreen::computeLayout() {
 
 void TableScreen::handleKeys() {
     if (app_.overlay != Overlay::None) return;
+    fc::GameState& g = app_.game;
+    const bool holding = fc::heldSticker(g) >= 0;
+    if (holding && g_in.pause && heldFrom_ >= 0) {
+        // Esc while moving a sticker puts it back where it was.
+        g_in.pause = g_in.back = false;
+        placeAt(heldFrom_);
+        return;
+    }
     if (g_in.pause) {
         g_in.pause = g_in.back = false;
         audio::play(audio::Click);
@@ -196,6 +219,8 @@ void TableScreen::handleKeys() {
     if (g_in.shuffle) {
         if (!dealer_.busy()) wantDeal_ = true;
     }
+    if (holding) return;  // place the sticker first
+    if (g_in.stickers) openPack();
     if (g_in.autoToggle) {
         if (app_.game.lv[fc::kAuto] > 0) setAuto(!app_.game.autoDeal);
         else tryBuy(fc::kAuto);
@@ -220,6 +245,10 @@ void TableScreen::update(float dt) {
     for (float& f : flash_) f = std::max(0.0f, f - dt * 2.5f);
     for (float& f : denied_) f = std::max(0.0f, f - dt * 3.0f);
     for (float& f : shimmer_) f = std::max(0.0f, f - dt * 1.6f);
+    for (float& f : wiggle_) f = std::max(0.0f, f - dt * 2.5f);
+    packDenied_ = std::max(0.0f, packDenied_ - dt * 3.0f);
+    placeDenied_ = std::max(0.0f, placeDenied_ - dt * 3.0f);
+    throwArmed_ = std::max(0.0f, throwArmed_ - dt);
     // A new comparison every so often, and as soon as the odds have moved.
     factTimer_ -= dt;
     factAge_ += dt;
@@ -252,7 +281,8 @@ void TableScreen::update(float dt) {
 
     // Auto-deal: a short breather after each deal, then go again.
     if (g.autoDeal && !dealer_.busy() && winTimer_ < 0) {
-        if (autoTimer_ < 0) autoTimer_ = static_cast<float>(fc::dealTiming(g.lv[fc::kSpeed]).autoPause);
+        if (autoTimer_ < 0)
+            autoTimer_ = static_cast<float>(fc::dealTiming(g.lv[fc::kSpeed]).autoPause * fc::stickerPauseFactor(g));
         autoTimer_ -= dt;
         if (autoTimer_ <= 0) {
             autoTimer_ = -1;
@@ -266,12 +296,12 @@ void TableScreen::update(float dt) {
 void TableScreen::startDeal() {
     if (dealer_.busy()) return;
     fc::GameState& g = app_.game;
-    fc::Arrangement at = fc::generateDeal(g.lv, dealRng_);
+    fc::Arrangement at = fc::generateDeal(dealOdds_, dealRng_);
     if (forcePerfect_) {
         for (int p = 0; p < fc::kCards; ++p) at[p] = static_cast<int8_t>(p);
         forcePerfect_ = false;
     }
-    deal_ = fc::scoreDeal(at, fc::pointMultiplier(g));
+    deal_ = fc::scoreDeal(at, fc::scoreContext(g, !app_.scripted && !IsWindowFocused()));
     shown_ = true;
     liveGain_ = 0;
     liveExact_ = liveSuit_ = liveRank_ = liveRun_ = liveBestRun_ = 0;
@@ -400,6 +430,31 @@ void TableScreen::onReveal(int pos) {
         break;
     }
 
+    // Stickers that just did something give a little hop.
+    {
+        const int si = fc::stickerAt(g, pos);
+        const int eff = fc::effectiveSticker(g, si);
+        if (si >= 0 && r.match == fc::kExact && fc::stickerPositional(g.stickers[static_cast<size_t>(si)].type))
+            wiggle_[pos] = std::max(wiggle_[pos], 0.7f);
+        if (eff == fc::kSpotlight && r.match == fc::kExact) {
+            wiggle_[pos] = 1;
+            fx_.pop(x, y - 10, kTimes + std::string("10"), pal::goldLight, pal::ink, font::Body, 1.0f, 12);
+        }
+        if (eff == fc::kBookmark && r.match != fc::kExact && pos > 0 && deal_.cards[pos - 1].match == fc::kExact) {
+            wiggle_[pos] = 1;
+            fx_.pop(x, y - 10, "run kept", pal::white, pal::ink, font::Body, 1.0f, 12);
+        }
+        if (pos > 0 && r.match == fc::kExact && deal_.cards[pos - 1].match == fc::kExact &&
+            fc::effectiveSticker(g, fc::stickerAt(g, pos - 1)) == fc::kPair) {
+            wiggle_[pos - 1] = 1;
+            fx_.pop(x - kPitch / 2.0f, y - 10, kTimes + std::string("3"), pal::goldLight, pal::ink, font::Body, 1.0f, 12);
+        }
+        if (fc::rankOf(pos) == 5 && r.points > 0) wiggleType(fc::kLuckySevens);
+        const int dealt = deal_.at[pos];
+        if (r.match != fc::kExact && (dealt == pos - 1 || dealt == pos + 1)) wiggleType(fc::kNearMiss);
+        if (r.completesSuit && liveSection_[fc::suitOf(pos)] < fc::kRanks) wiggleType(fc::kTwelve);
+    }
+
     if (r.completesSuit) {
         const int s = fc::suitOf(pos);
         const int sx = slotX(s * fc::kRanks);
@@ -428,6 +483,69 @@ void TableScreen::onReveal(int pos) {
 void TableScreen::onFinish() {
     fc::GameState& g = app_.game;
     fc::recordDealStats(g, deal_);
+
+    // Deal-wide sticker bonuses, paid now that every card is known.
+    float by = static_cast<float>(L.sumY + 52);
+    for (const fc::DealBonus& b : deal_.bonuses) {
+        fc::creditBonus(g, b.points);
+        liveGain_ += b.points;
+        rateBuckets_[rateIndex_] += b.points;
+        gainBump_ = 1.0f;
+        int type = fc::kPiggyBank;
+        std::string what;
+        char f[16];
+        std::snprintf(f, sizeof f, "%g", std::round(b.factor * 100) / 100);
+        switch (b.kind) {
+        case fc::kBonusRainbow: type = fc::kRainbow; break;
+        case fc::kBonusRoyal: type = fc::kRoyalCourt; break;
+        case fc::kBonusClose: type = fc::kSoClose; break;
+        default: break;
+        }
+        what = std::string(fc::stickerName(type)) + (b.kind == fc::kBonusPiggy ? "" : std::string(" ") + kTimes + f);
+        wiggleType(type);
+        const std::string text = what + "  +" + fc::shortNumber(b.points);
+        fx_.pop(static_cast<float>(L.sumX + font::width(text) / 2), by, text, pal::goldLight, pal::ink, font::Body,
+                2.2f, 6);
+        by += 10;
+        audio::play(audio::Exact, 0.6f, 1.3f);
+    }
+
+    // Glass may break.
+    std::vector<int> glassSlots;
+    for (int i = 0; i < static_cast<int>(g.stickers.size()); ++i)
+        if (g.stickers[static_cast<size_t>(i)].slot >= 0 && fc::effectiveSticker(g, i) == fc::kGlass)
+            glassSlots.push_back(g.stickers[static_cast<size_t>(i)].slot);
+    if (!fc::afterDeal(g, packRng_).empty()) {
+        for (int slot : glassSlots)
+            if (fc::stickerAt(g, slot) < 0) {
+                const float gx = static_cast<float>(slotX(slot) + art::kCardW / 2);
+                fx_.sparkle(gx, static_cast<float>(L.rowY - 3), 10, pal::white, fxRng_, 50);
+                fx_.pop(gx, static_cast<float>(L.rowY - 12), "Glass broke!", pal::white, pal::ink, font::Body, 1.6f, 10);
+            }
+        audio::play(audio::Denied, 0.8f, 1.4f);
+        refresh();
+        app_.saveSoon = true;
+    }
+
+    // Found packs.
+    if (g.packsFoundNew != 0) {
+        static const char* const kWhy[fc::kFoundCount] = {"your first full suit", "a run of 20", "a run of 30",
+                                                          "a run of 40", "a perfect deck"};
+        int n = 0, which = 0;
+        for (int k = 0; k < fc::kFoundCount; ++k)
+            if ((g.packsFoundNew >> k) & 1u) {
+                ++n;
+                which = k;
+            }
+        const std::string text = n == 1 ? std::string("Sticker pack found: ") + kWhy[which]
+                                        : "+" + std::to_string(n) + " sticker packs found!";
+        fx_.pop(static_cast<float>(L.pack.x + font::width(text) / 2), static_cast<float>(L.pack.y + L.pack.h + 6), text,
+                pal::goldLight, pal::ink, font::Body, 2.6f, 4);
+        fx_.sparkle(static_cast<float>(L.pack.cx()), static_cast<float>(L.pack.cy()), 12, pal::goldLight, fxRng_, 50);
+        audio::play(audio::Buy, 0.9f, 1.25f);
+        g.packsFoundNew = 0;
+        app_.saveSoon = true;
+    }
 
     if (deal_.exact > bestBefore_ && g.stats.deals > 1 && !deal_.perfect) {
         const int gw = font::width("+" + fc::wholeNumber(liveGain_), font::Big);
@@ -495,11 +613,14 @@ void TableScreen::drawTable() {
     drawDeck();
     drawFlyers();  // under the buttons and text, which sit "above" the table
     drawControls();
+    drawPackButton();
     drawSummary();
     drawOdds();
 
-    // The hint line above the row.
-    const std::string h = hint();
+    // The hint line above the row (while placing a sticker, its strip instead).
+    const bool placing = fc::heldSticker(app_.game) >= 0;
+    const std::string h = placing ? std::string() : hint();
+    if (placing) drawPlacing();
     if (!h.empty()) {
         const int cx = L.rowX + kRowW / 2;
         const std::string full = "\xC2\xBB " + h;
@@ -586,17 +707,32 @@ void TableScreen::drawRow() {
         }
 
         // Lock meter: how likely this card is to snap into place.
-        const double lock = fc::lockChance(g.lv, p);
+        const double lock = dealOdds_.lock[p];
         const int fill = static_cast<int>(std::lround(lock * art::kCardW));
         const int by = L.rowY + 29;
         art::rect(x, by, art::kCardW, 2, pal::alpha(pal::ink, 0.16f));
         Color bar = pal::suit(fc::suitOf(p));
         if (shimmer_[p] > 0) bar = pal::mix(bar, pal::white, shimmer_[p]);
         art::rect(x, by, fill, 2, bar);
+        if (previewSlot_ >= 0 && fc::heldSticker(g) >= 0) {
+            // Where the sticker in hand would go: what it changes.
+            const double after = previewOdds_.lock[p];
+            const int fillAfter = static_cast<int>(std::lround(after * art::kCardW));
+            if (after > lock + 1e-9) art::rect(x + fill, by, std::max(1, fillAfter - fill), 2, pal::rgb(0x7FF2A8));
+            else if (after < lock - 1e-9) art::rect(x + fillAfter, by, std::max(1, fill - fillAfter), 2, pal::hearts);
+        }
         if (shimmer_[p] > 0.5f) art::rect(x, by - 1, art::kCardW, 1, pal::alpha(pal::white, (shimmer_[p] - 0.5f) * 2));
 
         if (ui::mouseOver(ui::Rect{x - 1, L.rowY - 2, kPitch, 36})) hovered = p;
     }
+
+    const int overSticker = [&] {
+        for (const fc::PlacedSticker& st : g.stickers)
+            if (st.slot >= 0 && ui::mouseOver(ui::Rect{slotX(st.slot), L.rowY - 7, art::kCardW, 9})) return st.slot;
+        return -1;
+    }();
+    if (overSticker >= 0) hovered = -1;  // the sticker shows its own tooltip
+    drawStickers();
 
     if (hovered >= 0) {
         const int x = slotX(hovered);
@@ -697,7 +833,8 @@ void TableScreen::drawControls() {
     } else {
         font::drawCentered("SHUFFLE", r.cx(), r.y + 6 + off, pal::ink, font::Big);
         if (g.autoDeal && autoTimer_ >= 0) {
-            const float pause = static_cast<float>(fc::dealTiming(g.lv[fc::kSpeed]).autoPause);
+            const float pause =
+                static_cast<float>(fc::dealTiming(g.lv[fc::kSpeed]).autoPause * fc::stickerPauseFactor(g));
             const float p = 1.0f - std::clamp(autoTimer_ / std::max(pause, 0.01f), 0.0f, 1.0f);
             art::rect(r.x + 2, r.y + r.h - 4 + off, static_cast<int>((r.w - 4) * p), 1, pal::goldDark);
         }
@@ -849,7 +986,9 @@ void TableScreen::drawOdds() {
     if (g.stats.perfectDecks > 0) tip.push_back({"Perfect decks so far: " + fc::withCommas(g.stats.perfectDecks), pal::goldDark});
     ui::tipArea(ui::Rect{right - 180, y, 180, 50}, tip);
 
-    // The comparison: fades in, and changes on a click.
+    // The comparison: fades in, and changes on a click. While a sticker is
+    // being placed its strip sits here instead.
+    if (fc::heldSticker(g) >= 0) return;
     const int lh = 9, fy = y + 53;
     const int fwMax = [&] {
         int m = 0;
@@ -1197,7 +1336,8 @@ void TableScreen::upgradeTip(int u) {
                          fc::shortNumber(std::round(e.points)),
                      pal::ink});
         t.push_back({"Perfect deal odds:", pal::ink});
-        t.push_back({widget::oddsString(odds_) + kArrow + widget::oddsString(fc::perfectProbability(nx)), pal::clubs});
+        t.push_back({widget::oddsString(odds_) + kArrow + widget::oddsString(fc::perfectProbability(fc::dealOdds(g, nx))),
+                     pal::clubs});
     }
 
     t.push_back({"", pal::ink});
@@ -1226,7 +1366,7 @@ void TableScreen::slotTip(int p) {
     t.push_back({fc::cardName(p), pal::suit(s)});
     t.push_back({"Slot " + std::to_string(p + 1) + " of 52", pal::muted});
     t.push_back({"", pal::ink});
-    t.push_back({"Locks in place: " + pct(fc::lockChance(g.lv, p)), pal::ink});
+    t.push_back({"Locks in place: " + pct(dealOdds_.lock[p]), pal::ink});
     const int ru = fc::rankUpgradeFor(r);
     if (ru >= 0)
         t.push_back({std::string(fc::suitName(s)) + " " + pct(fc::suitLock(g.lv[s])) + ", " + fc::rankPlural(r) + " " +
@@ -1235,7 +1375,9 @@ void TableScreen::slotTip(int p) {
     else
         t.push_back({std::string("From the ") + fc::suitName(s) + " upgrade (Lv " + std::to_string(g.lv[s]) + ")",
                      pal::muted});
-    const double sort = fc::sortChance(g.lv, s);
+    if (std::fabs(dealOdds_.lock[p] - fc::lockChance(g.lv, p)) > 1e-9)
+        t.push_back({"Stickers change it from " + pct(fc::lockChance(g.lv, p)), pal::clubs});
+    const double sort = dealOdds_.sort[s];
     if (sort > 0)
         t.push_back({"Otherwise pulled into the " + std::string(fc::suitName(s)) + " section: " + pct(sort), pal::muted});
 
@@ -1264,6 +1406,258 @@ void TableScreen::slotTip(int p) {
     ui::tipArea(ui::Rect{slotX(p) - 1, L.rowY - 2, kPitch, 36}, t);
 }
 
+// ---------------------------------------------------------------- stickers
+
+void TableScreen::wiggleType(int type) {
+    const fc::GameState& g = app_.game;
+    for (int i = 0; i < static_cast<int>(g.stickers.size()); ++i) {
+        const int slot = g.stickers[static_cast<size_t>(i)].slot;
+        if (slot >= 0 && fc::effectiveSticker(g, i) == type) wiggle_[slot] = 1;
+    }
+}
+
+void TableScreen::openPack() {
+    fc::GameState& g = app_.game;
+    if (fc::heldSticker(g) >= 0) return;
+    if (!g.offer.empty()) {
+        app_.openOverlay(Overlay::Pack);
+        return;
+    }
+    const bool ok = g.packsWaiting > 0 ? fc::openFoundPack(g, packRng_) : fc::buyPack(g, packRng_);
+    if (!ok) {
+        audio::play(audio::Denied);
+        packDenied_ = 1;
+        return;
+    }
+    audio::play(audio::Riffle, 0.9f, 1.3f);
+    app_.openOverlay(Overlay::Pack);
+    app_.saveSoon = true;
+}
+
+void TableScreen::previewAt(int slot) {
+    if (slot == previewSlot_) return;
+    previewSlot_ = slot;
+    if (slot < 0) return;
+    fc::GameState copy = app_.game;
+    const fc::PlaceResult r = fc::placeHeld(copy, slot, heldFrom_);
+    previewOdds_ = r == fc::PlaceResult::Full || r == fc::PlaceResult::Invalid ? dealOdds_ : fc::dealOdds(copy);
+    previewP_ = fc::perfectProbability(previewOdds_);
+}
+
+void TableScreen::placeAt(int slot) {
+    fc::GameState& g = app_.game;
+    const int h = fc::heldSticker(g);
+    if (h < 0) return;
+    const int type = g.stickers[static_cast<size_t>(h)].type;
+    const int there = fc::stickerAt(g, slot);
+    const std::string peeled = there >= 0 ? fc::stickerName(g.stickers[static_cast<size_t>(there)].type) : "";
+    const fc::DealOdds before = dealOdds_;
+    const fc::PlaceResult r = fc::placeHeld(g, slot, heldFrom_);
+    if (r == fc::PlaceResult::Full || r == fc::PlaceResult::Invalid) {
+        audio::play(audio::Denied);
+        placeDenied_ = 1;
+        return;
+    }
+    heldFrom_ = -1;
+    throwArmed_ = 0;
+    wiggle_[slot] = 1;
+    audio::play(audio::Buy, 0.9f, 1.15f);
+    const float x = static_cast<float>(slotX(slot) + art::kCardW / 2);
+    fx_.sparkle(x, static_cast<float>(L.rowY - 3), 8, widget::stickerFill(type), fxRng_, 40);
+    if (r == fc::PlaceResult::Replaced)
+        fx_.pop(x, static_cast<float>(L.rowY - 12), "Peeled off " + peeled, pal::white, pal::ink, font::Body, 1.4f, 10);
+    refresh();
+    // The cards it helps shimmer, like after an upgrade.
+    for (int p = 0; p < fc::kCards; ++p)
+        if (std::fabs(dealOdds_.lock[p] - before.lock[p]) > 1e-9) shimmer_[p] = 1.0f;
+    app_.saveSoon = true;
+}
+
+void TableScreen::drawStickers() {
+    fc::GameState& g = app_.game;
+    const bool holding = fc::heldSticker(g) >= 0;
+    for (int i = 0; i < static_cast<int>(g.stickers.size()); ++i) {
+        const fc::PlacedSticker st = g.stickers[static_cast<size_t>(i)];
+        if (st.slot < 0) continue;
+        const int x = slotX(st.slot);
+        int y = L.rowY - 7;
+        const float w = wiggle_[st.slot];
+        if (w > 0 && !app_.settings.reducedMotion) y -= static_cast<int>(std::lround(std::sin(w * kPi) * 3));
+        const bool inert = st.type == fc::kMirror && fc::effectiveSticker(g, i) < 0;
+        widget::sticker(st.type, st.foil, x + 1, y, 1, inert ? 0.6f : 1.0f);
+        if (w > 0.6f) art::frame(x, y - 1, 11, 11, pal::alpha(pal::white, (w - 0.6f) * 2.5f));
+        if (holding) continue;  // the slots take the clicks while placing
+        // Click to pick it up and move it.
+        const ui::Rect r{x, L.rowY - 7, art::kCardW, 9};
+        const ui::State s = ui::item(kIdSticker + st.slot, r, true, false);
+        if (s.hover) art::frame(x, L.rowY - 8, 11, 11, pal::white);
+        std::vector<ui::TipLine> tip = widget::stickerLines(st.type, st.foil);
+        if (st.type == fc::kMirror) {
+            const int eff = fc::effectiveSticker(g, i);
+            tip.push_back({eff >= 0 ? std::string("Copying: ") + fc::stickerName(eff) : "Nothing to its left to copy.",
+                           eff >= 0 ? pal::clubs : pal::hearts});
+        }
+        if (fc::effectiveSticker(g, i) == fc::kTally)
+            tip.push_back({"Now: points " + std::string(kTimes) + fixed1(fc::tallyMultiplier(g, st.since)), pal::clubs});
+        tip.push_back({"Slot " + std::to_string(st.slot + 1) + ": " + fc::cardName(st.slot), pal::muted});
+        tip.push_back({"Click to move it.", pal::muted});
+        ui::tipArea(r, tip);
+        if (s.clicked && fc::pickUp(g, st.slot)) {
+            heldFrom_ = st.slot;
+            previewSlot_ = -2;
+            audio::play(audio::Click);
+            refresh();
+            return;  // the list changed
+        }
+    }
+}
+
+void TableScreen::drawPackButton() {
+    fc::GameState& g = app_.game;
+    const ui::Rect& a = L.pack;
+    const bool holding = fc::heldSticker(g) >= 0;
+    const double price = fc::packPrice(g);
+    const bool found = g.packsWaiting > 0;
+    const bool afford = found || g.points >= price;
+    const ui::State st = ui::item(kIdPack, a, !holding);
+    if (st.clicked) openPack();
+    const int shakeX = packDenied_ > 0 ? static_cast<int>(std::lround(std::sin(packDenied_ * 30.0f) * 2 * packDenied_)) : 0;
+    const art::ButtonStyle style = holding ? art::ButtonStyle::Disabled
+                                           : (found ? art::ButtonStyle::Gold
+                                                    : (afford ? art::ButtonStyle::Paper : art::ButtonStyle::Disabled));
+    const int off = art::button(a.x + shakeX, a.y, a.w, a.h, style, st.hover || st.focused, st.down);
+    if (!found && !afford && !holding && price > 0)
+        art::rect(a.x + shakeX + 2, a.y + a.h - 3, static_cast<int>((a.w - 4) * std::clamp(g.points / price, 0.0, 1.0)),
+                  1, pal::goldDark);
+    // A little sticker on the button, then the words.
+    widget::sticker(fc::kSpotlight, found && static_cast<int>(app_.clock * 2) % 2 == 0, a.x + shakeX + 4, a.y + 3 + off);
+    std::string label;
+    if (holding) label = "Placing...";
+    else if (found) label = "Open pack (" + std::to_string(g.packsWaiting) + ")";
+    else label = "Stickers " + fc::shortNumber(price);
+    font::drawCentered(label, a.cx() + shakeX + 6, a.y + 4 + off, holding || !afford ? pal::disabledText : pal::ink);
+    if (st.focused) widget::focusRing(a);
+
+    std::vector<ui::TipLine> t = {
+        {"Sticker packs", pal::ink},
+        {"Each pack shows " + std::to_string(fc::packSize(g)) + " stickers: keep one and stick it on the row.", pal::ink2},
+        {"Stickers bend the rules for this deck, and come off when you seal it.", pal::ink2},
+        {"", pal::ink},
+        {"On the row: " + std::to_string(fc::stickersPlaced(g)) + " of " + std::to_string(fc::stickerSpots(g)) +
+             " spots",
+         pal::ink},
+    };
+    if (fc::stickerSpots(g) < fc::kStickerMaxSpots && g.packsOpened < 10)
+        t.push_back({"One more spot after " + std::string(g.packsOpened < 5 ? "5" : "10") + " packs (opened " +
+                         std::to_string(g.packsOpened) + ")",
+                     pal::muted});
+    t.push_back({"Free packs for your first full suit, runs of 20, 30 and 40, and a perfect deck.", pal::muted});
+    t.push_back({"", pal::ink});
+    if (found) t.push_back({"Found packs waiting: " + std::to_string(g.packsWaiting), pal::clubs});
+    else
+        t.push_back({"Next pack: " + fc::wholeNumber(price) + " points   Key: S", afford ? pal::clubs : pal::hearts});
+    ui::tip(kIdPack, t);
+}
+
+void TableScreen::drawPlacing() {
+    fc::GameState& g = app_.game;
+    const int h = fc::heldSticker(g);
+    if (h < 0) return;
+    const fc::PlacedSticker held = g.stickers[static_cast<size_t>(h)];
+    const bool full = heldFrom_ < 0 && fc::stickersPlaced(g) >= fc::stickerSpots(g);
+
+    ui::setLayer(1);
+    ui::setDefaultFocus(kIdSlot + (heldFrom_ >= 0 ? heldFrom_ : 0));
+    int target = -1;
+    for (int p = 0; p < fc::kCards; ++p) {
+        const ui::Rect r{slotX(p) - 1, L.rowY - 9, kPitch, 45};
+        const ui::State st = ui::item(kIdSlot + p, r);
+        if (st.hover || st.focused) target = p;
+        if (st.clicked) {
+            placeAt(p);
+            ui::setLayer(0);
+            return;
+        }
+    }
+    previewAt(target);
+
+    // The strip: the sticker, what it does, and the way out.
+    const int sx = L.rowX + 140, sy = L.sumY + 49, sw = kRowW - 140, sh = 28;
+    const int shakeX = placeDenied_ > 0 ? static_cast<int>(std::lround(std::sin(placeDenied_ * 30.0f) * 2 * placeDenied_)) : 0;
+    art::rect(sx + 1 + shakeX, sy + 1, sw, sh, pal::alpha(pal::ink, 0.25f));
+    art::box(sx + shakeX, sy, sw, sh, pal::paper, pal::ink);
+    widget::sticker(held.type, held.foil, sx + 5 + shakeX, sy + 5, 2);
+    const int tx = sx + 28 + shakeX;
+    const int bw = 62, bh = 13, by = sy + sh - bh - 3;
+    const int textW = sw - 28 - 2 * bw - 14;
+    std::vector<widget::Run> head = {{fc::stickerName(held.type), pal::ink},
+                                     {kDot + std::string(fc::rarityName(fc::stickerRarity(held.type))),
+                                      fc::stickerRarity(held.type) == fc::kRare ? pal::goldDark : pal::muted}};
+    if (held.foil) head.push_back({kDot + std::string("foil"), pal::goldDark});
+    widget::drawRuns(head, tx, sy + 3);
+    const std::vector<std::string> lines = font::wrap(fc::stickerText(held.type), textW);
+    for (size_t i = 0; i < lines.size() && i < 2; ++i)
+        font::draw(lines[i], tx, sy + 12 + static_cast<int>(i) * 8, pal::ink2);
+
+    // What happens on the slot under the cursor.
+    std::string say;
+    Color sc = pal::muted;
+    if (target >= 0) {
+        const int there = fc::stickerAt(g, target);
+        if (there >= 0 && heldFrom_ >= 0) say = "Swap with " + std::string(fc::stickerName(g.stickers[static_cast<size_t>(there)].type));
+        else if (there >= 0) {
+            say = "Replace " + std::string(fc::stickerName(g.stickers[static_cast<size_t>(there)].type));
+            sc = pal::hearts;
+        } else if (full) {
+            say = "Row full: pick a sticker to replace";
+            sc = pal::hearts;
+        } else {
+            say = fc::cardName(target);
+        }
+        if (previewP_ > odds_ * 1.0001 && previewSlot_ == target) {
+            const double f = previewP_ / std::max(odds_, 1e-300);
+            say += std::string(kDot) + "odds " + kTimes + (f >= 100 ? fc::shortNumber(f) : fixed1(f));
+            sc = pal::clubs;
+        }
+    } else {
+        say = full ? "Row full: stick it over an old sticker" : (heldFrom_ >= 0 ? "Click a slot to move it" : "Click a slot to stick it on");
+        say += " (" + std::to_string(fc::stickersPlaced(g)) + "/" + std::to_string(fc::stickerSpots(g)) + ")";
+    }
+    font::drawRight(say, sx + sw - 6 + shakeX, sy + 3, sc);
+
+    const int b1 = sx + sw - 2 * bw - 9 + shakeX, b2 = sx + sw - bw - 5 + shakeX;
+    if (heldFrom_ >= 0) {
+        if (widget::button(kIdPutBack, ui::Rect{b1, by, bw, bh}, "Put back")) {
+            placeAt(heldFrom_);
+            ui::setLayer(0);
+            return;
+        }
+    }
+    const std::string throwLabel = throwArmed_ > 0 ? "Sure?" : "Throw away";
+    if (widget::button(kIdThrow, ui::Rect{b2, by, bw, bh}, throwLabel)) {
+        if (throwArmed_ > 0) {
+            fc::discardHeld(g);
+            heldFrom_ = -1;
+            throwArmed_ = 0;
+            audio::play(audio::Gather, 0.8f);
+            refresh();
+            app_.saveSoon = true;
+        } else {
+            throwArmed_ = 2.0f;
+        }
+    }
+
+    // The sticker in hand follows the pointer, or sits on the chosen slot.
+    if (target >= 0) {
+        widget::sticker(held.type, held.foil, slotX(target) + 1, L.rowY - 9, 1, 0.9f);
+        art::frame(slotX(target) - 1, L.rowY - 10, 13, 47, pal::alpha(pal::white, 0.8f));
+    } else if (g_in.mouseInside && !ui::keyboardMode()) {
+        widget::sticker(held.type, held.foil, static_cast<int>(g_in.mouse.x) + 3, static_cast<int>(g_in.mouse.y) + 3, 1,
+                        0.85f);
+    }
+    ui::setLayer(0);
+}
+
 // ---------------------------------------------------------------- hints
 
 std::string TableScreen::hint() const {
@@ -1288,6 +1682,9 @@ std::string TableScreen::hint() const {
     if (courtSum == 0 && suitMax >= 3) return "Court upgrades stack with suits: a Queen of Hearts gets both.";
     if (g.lv[fc::kAuto] > 0 && !g.autoDeal) return "Auto-Deal is off. Press A to switch it on.";
     if (g.lv[fc::kSort] == 0 && suitMax >= 4) return "Tidy Piles pulls stray cards into their own suit's section.";
+    if (g.packsWaiting > 0) return "You found a sticker pack! Open it with the Stickers button, or press S.";
+    if (g.packsOpened == 0 && g.points >= fc::packPrice(g) && g.lv[fc::kAuto] > 0)
+        return "Sticker packs are on sale: a sticker on the row bends the rules for this deck.";
     if (suitMax == 0 && courtSum == 0)
         return "Save up for a suit upgrade: all 13 of its cards land in place more often.";
     if (fc::canSeal(g) && fc::sealBonus(g) < 10 && static_cast<int>(app_.clock / 14.0) % 2 == 0)

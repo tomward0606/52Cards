@@ -8,7 +8,10 @@
 //   52cards_sim --timeline            minute-by-minute log of one run
 //   52cards_sim --strategy cheapest   a player who always buys the cheapest thing
 //   52cards_sim --set suitCostGrowth=1.4 --set exactPoints=12
+//   52cards_sim --stickers glass:3,magnet:40,rainbow:0   a sticker build from the
+//                                     first deal (names as in test scripts)
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +21,7 @@
 
 #include "../src/core/format.hpp"
 #include "../src/core/rules.hpp"
+#include "../src/core/stickers.hpp"
 
 using namespace fc;
 
@@ -30,7 +34,37 @@ struct Options {
     bool timeline = false;
     bool table = false;
     uint64_t seed = 1;
+    std::vector<PlacedSticker> stickers;  // on the row from the start
 };
+
+int stickerByName(const std::string& n) {
+    for (int t = 0; t < kStickerCount; ++t) {
+        std::string key;
+        for (const char* c = stickerName(t); *c; ++c) {
+            if (*c == ' ') key += '-';
+            else if (*c != '\'') key += static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+        }
+        if (key == n) return t;
+    }
+    return -1;
+}
+
+bool parseStickers(const std::string& list, std::vector<PlacedSticker>& out) {
+    size_t start = 0;
+    while (start < list.size()) {
+        size_t end = list.find(',', start);
+        if (end == std::string::npos) end = list.size();
+        const std::string item = list.substr(start, end - start);
+        const size_t colon = item.find(':');
+        PlacedSticker p;
+        p.type = stickerByName(item.substr(0, colon));
+        p.slot = colon == std::string::npos ? 0 : std::atoi(item.c_str() + colon + 1);
+        if (p.type < 0 || p.slot < 0 || p.slot >= kCards) return false;
+        out.push_back(p);
+        start = end + 1;
+    }
+    return true;
+}
 
 struct Milestones {
     double autoDeal = -1, firstSuit = -1, perfect = -1;
@@ -61,20 +95,27 @@ const double kOddsMarks[6] = {1e-40, 1e-20, 1e-10, 1e-5, 1e-3, 1e-2};
 
 // Seconds from one deal starting to the next: a person needs a moment to
 // click again; auto-deal waits its own short pause.
-double cycleSeconds(const Levels& lv) {
+double cycleSeconds(const GameState& s, const Levels& lv) {
     const DealTiming t = dealTiming(lv[kSpeed]);
-    return t.dealSeconds() + (lv[kAuto] > 0 ? t.autoPause : 0.9);
+    return t.dealSeconds() + (lv[kAuto] > 0 ? t.autoPause * stickerPauseFactor(s) : 0.9);
 }
+double cycleSeconds(const Levels& lv) { return cycleSeconds(GameState{}, lv); }
 
-double meanPoints(const Levels& lv, uint64_t seed, int deals) {
+// Points per deal with these levels and the state's stickers.
+double meanPoints(const GameState& s, const Levels& lv, uint64_t seed, int deals) {
     Rng rng(seed);
-    const DealOdds odds = dealOdds(lv);
+    const DealOdds odds = dealOdds(s, lv);
+    GameState at = s;
+    at.lv = lv;
+    const ScoreContext ctx = scoreContext(at);
     double sum = 0;
-    for (int i = 0; i < deals; ++i) sum += scoreDeal(generateDeal(odds, rng)).total;
+    for (int i = 0; i < deals; ++i) sum += scoreDeal(generateDeal(odds, rng), ctx).total;
     return sum / deals;
 }
 
-double income(const Levels& lv, uint64_t seed) { return meanPoints(lv, seed, 200) / cycleSeconds(lv); }
+double income(const GameState& s, const Levels& lv, uint64_t seed) {
+    return meanPoints(s, lv, seed, 200) / cycleSeconds(s, lv);
+}
 
 // Picks the next upgrade to save for: best gain in points per second per
 // point spent ("value"), or simply the cheapest one ("cheapest"). Court and
@@ -82,8 +123,8 @@ double income(const Levels& lv, uint64_t seed) { return meanPoints(lv, seed, 200
 int chooseTarget(const GameState& s, bool cheapest, uint64_t seed) {
     int best = -1;
     double bestScore = -1;
-    const double base = income(s.lv, seed);
-    const double baseLogP = std::log10(perfectProbability(s.lv));
+    const double base = income(s, s.lv, seed);
+    const double baseLogP = std::log10(perfectProbability(dealOdds(s)));
     for (int u = 0; u < kUpgradeCount; ++u) {
         if (isMaxed(s, u)) continue;
         const double cost = upgradeCost(u, s.lv[u]);
@@ -93,8 +134,8 @@ int chooseTarget(const GameState& s, bool cheapest, uint64_t seed) {
         } else {
             Levels next = s.lv;
             ++next[u];
-            const double gain = std::max(0.0, income(next, seed) - base);
-            const double oddsGain = std::max(0.0, std::log10(perfectProbability(next)) - baseLogP);
+            const double gain = std::max(0.0, income(s, next, seed) - base);
+            const double oddsGain = std::max(0.0, std::log10(perfectProbability(dealOdds(s, next))) - baseLogP);
             // Value one order of magnitude of odds like 1.5% more income.
             score = (gain + oddsGain * 0.015 * base) / cost;
         }
@@ -108,6 +149,9 @@ int chooseTarget(const GameState& s, bool cheapest, uint64_t seed) {
 
 Milestones play(const Options& opt, uint64_t seed, bool log) {
     GameState s;
+    s.stickers = opt.stickers;
+    s.meta.talents[kStickyFingers] = 3;  // room for the whole build
+    s.packsOpened = 10;
     Rng rng(seed);
     Milestones m;
     double t = 0, lastBuy = 0;
@@ -128,15 +172,16 @@ Milestones play(const Options& opt, uint64_t seed, bool log) {
             if (log)
                 std::printf("  %8s  buy %-11s -> %2d  for %s\n", durationText(t).c_str(), upgradeName(target),
                             s.lv[target], shortNumber(cost).c_str());
-            const double p = perfectProbability(s.lv);
+            const double p = perfectProbability(dealOdds(s));
             for (int i = 0; i < 6; ++i)
                 if (m.oddsAt[i] < 0 && p >= kOddsMarks[i]) m.oddsAt[i] = t;
             target = chooseTarget(s, opt.cheapest, seed * 7919 + m.purchases);
         }
         // Deal.
-        const DealResult r = scoreDeal(generateDeal(s.lv, rng));
+        const DealResult r = scoreDeal(generateDeal(dealOdds(s), rng), scoreContext(s));
         applyDeal(s, r);
-        t += cycleSeconds(s.lv);
+        afterDeal(s, rng);
+        t += cycleSeconds(s, s.lv);
         ++m.deals;
         recent.push_back(r.exact);
         if (recent.size() > 30) recent.erase(recent.begin());
@@ -150,8 +195,8 @@ Milestones play(const Options& opt, uint64_t seed, bool log) {
             for (int e : recent) avg += e;
             avg /= recent.size();
             std::printf("%8s  pts %-9s exact %4.1f  income %8s/s  odds %-14s deal %s\n", durationText(t).c_str(),
-                        shortNumber(s.points).c_str(), avg, shortNumber(income(s.lv, 5)).c_str(),
-                        oddsPlain(perfectProbability(s.lv)).c_str(), secondsText(cycleSeconds(s.lv)).c_str());
+                        shortNumber(s.points).c_str(), avg, shortNumber(income(s, s.lv, 5)).c_str(),
+                        oddsPlain(perfectProbability(dealOdds(s))).c_str(), secondsText(cycleSeconds(s, s.lv)).c_str());
             nextLog += 300;
         }
     }
@@ -219,14 +264,19 @@ int main(int argc, char** argv) {
         else if (a == "--strategy" && i + 1 < argc) opt.cheapest = std::strcmp(argv[++i], "cheapest") == 0;
         else if (a == "--timeline") opt.timeline = true;
         else if (a == "--table") opt.table = true;
-        else if (a == "--set" && i + 1 < argc) {
+        else if (a == "--stickers" && i + 1 < argc) {
+            if (!parseStickers(argv[++i], opt.stickers)) {
+                std::fprintf(stderr, "bad sticker list: %s\n", argv[i]);
+                return 1;
+            }
+        } else if (a == "--set" && i + 1 < argc) {
             if (!setBalance(argv[++i])) {
                 std::fprintf(stderr, "unknown balance setting: %s\n", argv[i]);
                 return 2;
             }
         } else {
             std::fprintf(stderr, "usage: 52cards_sim [--runs N] [--hours H] [--seed S] [--strategy value|cheapest]"
-                                 " [--timeline] [--table] [--set name=value]...\n");
+                                 " [--timeline] [--table] [--set name=value]... [--stickers name:slot,...]\n");
             return 2;
         }
     }

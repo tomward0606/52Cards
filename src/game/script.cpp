@@ -1,11 +1,13 @@
 #include "script.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 
 #include "../core/rules.hpp"
+#include "../core/stickers.hpp"
 #include "app.hpp"
 #include "input.hpp"
 #include "raylib.h"
@@ -19,6 +21,7 @@ int keyCode(const std::string& n) {
     if (n == "ESCAPE" || n == "ESC") return KEY_ESCAPE;
     if (n == "BACKSPACE") return KEY_BACKSPACE;
     if (n == "A") return KEY_A;
+    if (n == "S") return KEY_S;
     if (n == "UP") return KEY_UP;
     if (n == "DOWN") return KEY_DOWN;
     if (n == "LEFT") return KEY_LEFT;
@@ -42,9 +45,24 @@ const char* const kRuleNames[fc::kRuleCount] = {"none", "court-holiday", "tight-
                                                 "slow-hands"};
 
 int talentByName(const std::string& n) {
-    static const char* const kNames[fc::kTalentCount] = {"old-habits", "big-tips", "bulk-discount", "warm-hands"};
+    static const char* const kNames[fc::kTalentCount] = {"old-habits", "big-tips", "bulk-discount", "warm-hands",
+                                                         "sticky-fingers"};
     for (int t = 0; t < fc::kTalentCount; ++t)
         if (n == kNames[t]) return t;
+    return -1;
+}
+
+// Sticker names in scripts: lower case, hyphens for spaces, no apostrophes
+// ("favourite-suit", "twelves-enough").
+int stickerByName(const std::string& n) {
+    for (int t = 0; t < fc::kStickerCount; ++t) {
+        std::string key;
+        for (const char* c = fc::stickerName(t); *c; ++c) {
+            if (*c == ' ') key += '-';
+            else if (*c != '\'') key += static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+        }
+        if (key == n) return t;
+    }
     return -1;
 }
 
@@ -90,8 +108,8 @@ void Script::expect(App& app, std::istringstream& ss) {
         got = app.inGame ? "table" : "title";
     } else if (what == "overlay") {
         ss >> want;
-        static const char* const kNames[] = {"none", "pause",   "settings", "help",      "confirm",
-                                             "win",  "seal",    "workshop", "collection"};
+        static const char* const kNames[] = {"none", "pause", "settings", "help", "confirm",   "win",
+                                             "seal", "workshop", "collection", "pack", "album"};
         got = kNames[static_cast<int>(app.overlay)];
     } else if (what == "level") {
         std::string name;
@@ -126,6 +144,30 @@ void Script::expect(App& app, std::istringstream& ss) {
     } else if (what == "back") {
         ss >> want;
         got = std::to_string(app.game.meta.back);
+    } else if (what == "stickers") {
+        ss >> want;
+        got = std::to_string(fc::stickersPlaced(app.game));
+    } else if (what == "held") {
+        ss >> want;
+        got = fc::heldSticker(app.game) >= 0 ? "yes" : "no";
+    } else if (what == "offer") {
+        ss >> want;
+        got = std::to_string(app.game.offer.size());
+    } else if (what == "waiting") {
+        ss >> want;
+        got = std::to_string(app.game.packsWaiting);
+    } else if (what == "album") {
+        ss >> want;
+        int n = 0;
+        for (int t = 0; t < fc::kStickerCount; ++t) n += (app.game.meta.album >> t) & 1u;
+        got = std::to_string(n);
+    } else if (what == "sticker-at") {
+        int slot = 0;
+        ss >> slot >> want;
+        const int i = fc::stickerAt(app.game, slot);
+        got = i < 0 ? "none" : std::to_string(app.game.stickers[static_cast<size_t>(i)].type);
+        const int t = stickerByName(want);
+        if (t >= 0) want = std::to_string(t);
     } else {
         std::fprintf(stderr, "script: unknown expectation '%s'\n", what.c_str());
         failed_ = true;
@@ -218,6 +260,39 @@ void Script::step(App& app, TableScreen& table) {
             ss >> name;
             const int r = ruleByName(name);
             if (r >= 0) app.nextRule = r;  // for the next sealed deck
+        } else if (cmd == "sticker") {
+            // sticker NAME SLOT [foil]: stick one straight onto the row
+            std::string name, foil;
+            int slot = 0;
+            ss >> name >> slot >> foil;
+            const int t = stickerByName(name);
+            if (t < 0 || slot < 0 || slot >= fc::kCards) {
+                std::fprintf(stderr, "script: bad sticker %s %d\n", name.c_str(), slot);
+                failed_ = true;
+            } else {
+                const int there = fc::stickerAt(app.game, slot);
+                if (there >= 0) app.game.stickers.erase(app.game.stickers.begin() + there);
+                fc::PlacedSticker p;
+                p.type = t;
+                p.slot = slot;
+                p.foil = foil == "foil";
+                p.since = app.game.stats.deals;
+                app.game.stickers.push_back(p);
+                app.game.meta.album |= uint64_t{1} << t;
+                if (p.foil) app.game.meta.albumFoil |= uint64_t{1} << t;
+                table.refresh();
+            }
+        } else if (cmd == "packs") {
+            ss >> app.game.packsWaiting;
+        } else if (cmd == "offer") {
+            // offer NAME NAME NAME: open a pack with these stickers
+            app.game.offer.clear();
+            std::string name;
+            while (ss >> name) {
+                const int t = stickerByName(name);
+                if (t >= 0) app.game.offer.push_back({t, false});
+            }
+            app.openOverlay(Overlay::Pack);
         } else if (cmd == "deal") {
             table.scriptDeal();
         } else if (cmd == "finish") {
@@ -262,6 +337,8 @@ void Script::step(App& app, TableScreen& table) {
             else if (name == "seal") app.openOverlay(Overlay::ConfirmSeal);
             else if (name == "workshop") app.openOverlay(Overlay::Workshop);
             else if (name == "collection") app.openOverlay(Overlay::Collection);
+            else if (name == "pack") app.openOverlay(Overlay::Pack);
+            else if (name == "album") app.openOverlay(Overlay::Album);
             else if (name == "none") app.overlay = Overlay::None;
         } else if (cmd == "expect") {
             expect(app, ss);

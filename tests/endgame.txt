@@ -25,21 +25,21 @@ expect deals 0
 expect overlay workshop
 
 # --- Workshop: Big Tips (6 Seals), then Old Habits (4 Seals).
-click 300 145
+click 300 140
 wait 3
 expect talent big-tips 1
 expect seals 4
 # Big Tips level 2 costs 12: refused.
-click 300 145
+click 300 140
 wait 3
 expect talent big-tips 1
-click 300 115
+click 300 102
 wait 3
 expect talent old-habits 1
 expect seals 0
 expect level auto 1
 expect auto on
-click 320 273
+click 320 288
 wait 5
 expect overlay none
 

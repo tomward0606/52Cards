@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <vector>
+
+#include "stickers.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -25,7 +28,7 @@ namespace {
 
 const char* const kUpgradeKeys[kUpgradeCount] = {"hearts", "diamonds", "clubs", "spades", "jacks",
                                                  "queens", "kings",  "aces",  "speed",  "sort", "auto"};
-const char* const kTalentKeys[kTalentCount] = {"oldHabits", "bigTips", "bulkDiscount", "warmHands"};
+const char* const kTalentKeys[kTalentCount] = {"oldHabits", "bigTips", "bulkDiscount", "warmHands", "stickyFingers"};
 
 std::string num(double v) {
     char buf[40];
@@ -76,6 +79,20 @@ std::string serializeGame(const GameState& s) {
     o << "history=";
     for (size_t i = 0; i < s.history.size(); ++i) o << (i ? "," : "") << static_cast<int>(s.history[i]);
     o << "\n";
+    // Stickers: type:slot:foil:since for each, and the pack waiting for a pick.
+    o << "stickers=";
+    for (size_t i = 0; i < s.stickers.size(); ++i) {
+        const PlacedSticker& p = s.stickers[i];
+        o << (i ? "," : "") << p.type << ":" << p.slot << ":" << (p.foil ? 1 : 0) << ":" << p.since;
+    }
+    o << "\n";
+    o << "offer=";
+    for (size_t i = 0; i < s.offer.size(); ++i) o << (i ? "," : "") << s.offer[i].type << ":" << (s.offer[i].foil ? 1 : 0);
+    o << "\n";
+    o << "packs.bought=" << s.packsBought << "\n";
+    o << "packs.opened=" << s.packsOpened << "\n";
+    o << "packs.waiting=" << s.packsWaiting << "\n";
+    o << "packs.found=" << s.packsFound << "\n";
 
     const Meta& m = s.meta;
     o << "meta.seals=" << m.seals << "\n";
@@ -90,6 +107,8 @@ std::string serializeGame(const GameState& s) {
     o << "meta.playSeconds=" << num(m.playSeconds) << "\n";
     o << "meta.factSeed=" << m.factSeed << "\n";
     o << "meta.factsSeen=" << m.factsSeen[0] << "," << m.factsSeen[1] << "\n";
+    o << "meta.album=" << m.album << "\n";
+    o << "meta.albumFoil=" << m.albumFoil << "\n";
     o << "meta.decks=" << m.decks.size() << "\n";
     // rule, first perfect (s), sealed at (s), deals, perfect decks, Seals paid
     for (size_t i = 0; i < m.decks.size(); ++i) {
@@ -163,6 +182,53 @@ bool deserializeGame(const std::string& text, GameState& out) {
             s.history.erase(s.history.begin(), s.history.end() - kHistory);
     }
 
+    auto fields = [](const std::string& item) {
+        std::vector<std::string> f;
+        std::istringstream is(item);
+        std::string x;
+        while (std::getline(is, x, ':')) f.push_back(x);
+        return f;
+    };
+    auto items = [](const std::string& list) {
+        std::vector<std::string> out;
+        std::istringstream is(list);
+        std::string x;
+        while (std::getline(is, x, ','))
+            if (!x.empty()) out.push_back(x);
+        return out;
+    };
+    if (const auto* v = get("stickers")) {
+        std::array<bool, kCards> used{};
+        bool held = false;
+        for (const std::string& it : items(*v)) {
+            const auto f = fields(it);
+            if (f.size() < 4) continue;
+            PlacedSticker p;
+            p.type = static_cast<int>(toInt(f[0], -1));
+            p.slot = static_cast<int>(std::clamp<int64_t>(toInt(f[1], -1), -1, kCards - 1));
+            p.foil = toInt(f[2], 0) != 0;
+            p.since = std::max<int64_t>(0, toInt(f[3], 0));
+            if (p.type < 0 || p.type >= kStickerCount) continue;
+            // One sticker per slot and one in hand; anything else is dropped.
+            if (p.slot >= 0 ? used[static_cast<size_t>(p.slot)] : held) continue;
+            if (p.slot >= 0) used[static_cast<size_t>(p.slot)] = true;
+            else held = true;
+            s.stickers.push_back(p);
+        }
+    }
+    if (const auto* v = get("offer")) {
+        for (const std::string& it : items(*v)) {
+            const auto f = fields(it);
+            if (f.size() < 2) continue;
+            const int t = static_cast<int>(toInt(f[0], -1));
+            if (t >= 0 && t < kStickerCount && s.offer.size() < 5) s.offer.push_back({t, toInt(f[1], 0) != 0});
+        }
+    }
+    s.packsBought = static_cast<int>(std::clamp<int64_t>(getI("packs.bought", 0), 0, 1000));
+    s.packsOpened = static_cast<int>(std::clamp<int64_t>(getI("packs.opened", 0), 0, 100000));
+    s.packsWaiting = static_cast<int>(std::clamp<int64_t>(getI("packs.waiting", 0), 0, 1000));
+    s.packsFound = static_cast<uint32_t>(getI("packs.found", 0)) & ((1u << kFoundCount) - 1);
+
     Meta& m = s.meta;
     m.seals = std::max<int64_t>(0, getI("meta.seals", 0));
     for (int t = 0; t < kTalentCount; ++t) {
@@ -184,6 +250,9 @@ bool deserializeGame(const std::string& text, GameState& out) {
         m.factsSeen[0] = std::strtoull(v->substr(0, comma).c_str(), nullptr, 10);
         if (comma != std::string::npos) m.factsSeen[1] = std::strtoull(v->substr(comma + 1).c_str(), nullptr, 10);
     }
+    const uint64_t allStickers = (uint64_t{1} << kStickerCount) - 1;
+    if (const auto* v = get("meta.album")) m.album = std::strtoull(v->c_str(), nullptr, 10) & allStickers;
+    if (const auto* v = get("meta.albumFoil")) m.albumFoil = std::strtoull(v->c_str(), nullptr, 10) & m.album;
     const int64_t decks = std::clamp<int64_t>(getI("meta.decks", 0), 0, 100000);
     for (int64_t i = 0; i < decks; ++i) {
         const auto* v = get(("meta.deck." + std::to_string(i)).c_str());
@@ -203,6 +272,15 @@ bool deserializeGame(const std::string& text, GameState& out) {
     // Levels above what the House Rule allows can only come from an edited save.
     for (int u = 0; u < kUpgradeCount; ++u) s.lv[u] = std::min(s.lv[u], levelCap(s, u));
     if (s.lv[kAuto] == 0) s.autoDeal = false;
+    if (heldSticker(s) >= 0) s.offer.clear();  // one thing at a time: the hand first
+    // More stickers on the row than spots (an edited save): the extras come off.
+    while (stickersPlaced(s) > stickerSpots(s)) {
+        for (size_t i = s.stickers.size(); i-- > 0;)
+            if (s.stickers[i].slot >= 0) {
+                s.stickers.erase(s.stickers.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
+    }
 
     out = s;
     return true;

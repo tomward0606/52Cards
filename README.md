@@ -23,10 +23,19 @@ game are in [DESIGN.md](DESIGN.md).
 | 1–8 | Buy suit (1–4) and court-card (5–8) upgrades |
 | 9 / 0 | Quick Hands (deal speed) / Tidy Piles (sorts strays into their suit) |
 | A | Auto-Deal: buy it, then switch it on and off |
+| S | Open a sticker pack (buy one, or open a found one) |
 | Arrows, Tab, Enter | Move between buttons and press them |
 | Esc / Backspace | Menu / back |
 | F11 or Alt+Enter | Full screen |
-| Gamepad | Stick/D-pad to move, A select, B back, X shuffle, Y Auto-Deal, Start menu |
+| Gamepad | Stick/D-pad to move, A select, B back, X shuffle, Y Auto-Deal, LB stickers, Start menu |
+
+**Stickers** bend the rules for one deck. A pack shows three; keep one
+and stick it on a slot of the row. A Magnet helps the card under it and its
+neighbours, a Spotlight multiplies an exact card's points, and Rainbow
+doubles a deal that lands cards in every suit. Some care where they sit and
+some work from anywhere. You start with 3 spots and can have up to 8.
+Click a sticker to move it. Packs cost points, and a few are found free
+along the way. Every kind you keep goes into the Sticker album.
 
 **After the first perfect deck** you can keep shuffling, or *seal* the deck
 (from the win screen or the Esc menu). Sealing starts a new deck from zero
@@ -166,8 +175,8 @@ ctest --test-dir build --output-on-failure
 
 | Test | What it does |
 |---|---|
-| `core_rules` | 7,300+ checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation, scoring, prices, saves, number formatting, sealing, talents, House Rules, Tidy Piles, and the odd-facts picker at every magnitude |
-| `game_smoke` | Starts the real game and plays it from `tests/smoke.txt` with clicks and keys: deal, buy, auto-deal, pause, settings, title screen, a perfect deck and the win screen (22 checks) |
+| `core_rules` | 8,200+ checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation (with and without stickers), scoring, prices, saves, number formatting, sealing, talents, House Rules, Tidy Piles, stickers and packs, and the odd-facts picker at every magnitude |
+| `game_smoke` | Starts the real game and plays it from `tests/smoke.txt` with clicks and keys: deal, buy, auto-deal, pause, settings, title screen, a perfect deck, the win screen, found sticker packs, placing and moving a sticker, and the album (41 checks) |
 | `game_endgame` | Plays the endgame from `tests/endgame.txt`: seal decks, buy talents, play a House Rule, pick a card back, and reload it all from the save (39 checks) |
 | `game_soak` | A long session (`tests/soak.txt`): every screen and menu, ten window sizes, full screen, tooltips everywhere, extreme numbers (25 checks; about 2 minutes, labelled `soak`; skip it with `ctest -LE soak`) |
 

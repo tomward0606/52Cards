@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../core/facts.hpp"
+#include "../core/stickers.hpp"
 #include "../core/format.hpp"
 #include "app.hpp"
 #include "art.hpp"
@@ -163,7 +164,7 @@ void TitleScreen::frame(float dt) {
             g.meta.decks.empty() ? std::string() : "Deck " + std::to_string(g.meta.decks.size() + 1) + kDot;
         const std::string s = deck + "Deal " + fc::withCommas(g.stats.deals) + kDot + "best " +
                               std::to_string(g.stats.bestExact) + kStar + kDot + "odds " +
-                              widget::oddsString(fc::perfectProbability(g.lv)) + kDot +
+                              widget::oddsString(fc::perfectProbability(fc::dealOdds(g))) + kDot +
                               fc::durationText(g.stats.playSeconds) + " played";
         font::drawCentered(s, W / 2, by + bh + 14, pal::onSky);
         if (g.stats.perfectDecks > 0)
@@ -204,7 +205,7 @@ PanelBox openPanel(App& app, int w, int h, const char* title) {
 void goBack(App& app) {
     audio::play(audio::Click);
     if (app.overlay == Overlay::Settings || app.overlay == Overlay::Help || app.overlay == Overlay::Workshop ||
-        app.overlay == Overlay::Collection)
+        app.overlay == Overlay::Collection || app.overlay == Overlay::Album)
         app.overlay = app.returnTo;
     else app.overlay = Overlay::None;
     app.returnTo = Overlay::None;
@@ -263,7 +264,8 @@ void pauseMenu(App& app) {
     const bool seal = fc::canSeal(g);
     const bool workshop = !g.meta.decks.empty() || g.meta.seals > 0;
     const bool collection = !g.meta.decks.empty();
-    const int n = 5 + seal + workshop + collection, bw = 150, bh = 22, gap = 6;
+    const bool album = g.meta.album != 0;
+    const int n = 5 + seal + workshop + collection + album, bw = 150, bh = 22, gap = 6;
     const PanelBox p = openPanel(app, 190, 40 + n * (bh + gap) + 6, "Paused");
     ui::setDefaultFocus(1000);
     const int bx = p.x + p.w / 2 - bw / 2;
@@ -282,6 +284,10 @@ void pauseMenu(App& app) {
     }
     if (collection) {
         if (widget::button(1007, ui::Rect{bx, by, bw, bh}, "Collection")) app.openOverlay(Overlay::Collection);
+        by += bh + gap;
+    }
+    if (album) {
+        if (widget::button(1008, ui::Rect{bx, by, bw, bh}, "Sticker album")) app.openOverlay(Overlay::Album);
         by += bh + gap;
     }
     if (widget::button(1001, ui::Rect{bx, by, bw, bh}, "How to play")) app.openOverlay(Overlay::Help);
@@ -351,8 +357,13 @@ void helpMenu(App& app) {
          "anything to see the numbers.",
          pal::ink2},
         {"", pal::ink},
-        {"Keys: Space shuffle, 1-9 and 0 buy, A buys or switches Auto-Deal, Esc menu, F11 full screen.", pal::muted},
-        {"Gamepad: X shuffle, Y auto-deal, A select, B back, Start menu.", pal::muted},
+        {"Sticker packs offer three stickers: keep one and stick it on a slot of the row. Some care where they "
+         "sit, the rest work from anywhere. They stay until you seal the deck; click one to move it.",
+         pal::ink2},
+        {"", pal::ink},
+        {"Keys: Space shuffle, 1-9 and 0 buy, A buys or switches Auto-Deal, S stickers, Esc menu, F11 full screen.",
+         pal::muted},
+        {"Gamepad: X shuffle, Y auto-deal, LB stickers, A select, B back, Start menu.", pal::muted},
     };
     std::vector<Line> wrapped;
     for (const Line& l : lines) {
@@ -414,7 +425,7 @@ void winMenu(App& app) {
     };
     row("Deal", fc::withCommas(g.firstPerfectDeal), pal::ink);
     row("Play time", fc::durationText(g.firstPerfectTime), pal::ink);
-    row("Odds of a perfect deal now", widget::oddsString(fc::perfectProbability(g.lv)), pal::ink);
+    row("Odds of a perfect deal now", widget::oddsString(fc::perfectProbability(fc::dealOdds(g))), pal::ink);
     row("With no upgrades", widget::oddsString(fc::uniformPerfectProbability()), pal::ink);
     y += 3;
     font::drawCentered("By luck alone, at one shuffle a second,", cx, y, pal::muted);
@@ -505,8 +516,14 @@ void confirmSealMenu(App& app) {
 }
 
 void talentIcon(int t, int x, int y) {
-    static const Color kColors[fc::kTalentCount] = {pal::clubs, pal::gold, pal::diamonds, pal::hearts};
-    static const char* const kGlyphs[fc::kTalentCount] = {"\xE2\x88\x9E", "+", "%", "\xC2\xBB"};
+    if (t == fc::kStickyFingers) {
+        art::box(x, y, 18, 18, pal::spades, pal::ink);
+        art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
+        widget::sticker(fc::kMagnet, false, x + 4, y + 4);
+        return;
+    }
+    static const Color kColors[fc::kTalentCount] = {pal::clubs, pal::gold, pal::diamonds, pal::hearts, pal::spades};
+    static const char* const kGlyphs[fc::kTalentCount] = {"\xE2\x88\x9E", "+", "%", "\xC2\xBB", "+"};
     art::box(x, y, 18, 18, kColors[t], pal::ink);
     art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
     font::drawCentered(kGlyphs[t], x + 9, y + 6, t == fc::kBigTips ? pal::ink : pal::white);
@@ -531,6 +548,10 @@ std::string talentEffect(int t, int lv) {
         auto pct = [](int l) { return std::to_string(100 - l * 10) + "%"; };
         return "Upgrade prices " + pct(lv) + (lv < fc::talentMax(t) ? kArrow + pct(lv + 1) : "");
     }
+    case fc::kStickyFingers:
+        return "Sticker spots " + std::to_string(fc::kStickerBaseSpots + lv) +
+               (lv < fc::talentMax(t) ? kArrow + std::to_string(fc::kStickerBaseSpots + lv + 1) : "") +
+               " at the start of a deck";
     default:
         return "Start with Quick Hands Lv " + std::to_string(lv * 3) +
                (lv < fc::talentMax(t) ? kArrow + std::to_string((lv + 1) * 3) : "");
@@ -696,6 +717,117 @@ void collectionMenu(App& app) {
     else if (g_in.back) goBack(app);
 }
 
+// ---------------------------------------------------------------- stickers
+
+void packMenu(App& app) {
+    fc::GameState& g = app.game;
+    if (g.offer.empty()) {
+        app.overlay = Overlay::None;
+        return;
+    }
+    const int n = static_cast<int>(g.offer.size());
+    const int cardW = n > 3 ? 96 : 108, cardH = 124, gap = 8;
+    const int w = std::max(260, n * cardW + (n - 1) * gap + 24);
+    const PanelBox p = openPanel(app, w, 40 + cardH + 42, "Sticker pack");
+    const int cx = p.x + w / 2;
+    font::drawCentered("Keep one. It stays on the row until you seal this deck.", cx, p.y + 27, pal::muted);
+    ui::setDefaultFocus(1800);
+    int x = p.x + (w - (n * cardW + (n - 1) * gap)) / 2;
+    const int y = p.y + 40;
+    for (int i = 0; i < n; ++i) {
+        const fc::StickerOffer o = g.offer[static_cast<size_t>(i)];
+        const ui::Rect r{x, y, cardW, cardH};
+        const ui::State st = ui::item(1800 + i, r);
+        const int lift = (st.hover || st.focused) ? 2 : 0;
+        art::rect(x + 2, y + 2, cardW, cardH, pal::alpha(pal::ink, 0.2f));
+        art::box(x, y - lift, cardW, cardH, st.hover || st.focused ? pal::paperHover : pal::paperShade, pal::ink);
+        const int rarity = fc::stickerRarity(o.type);
+        widget::sticker(o.type, o.foil, x + cardW / 2 - 13, y + 8 - lift, 3);
+        font::drawCentered(fc::stickerName(o.type), x + cardW / 2, y + 42 - lift, pal::ink);
+        const std::string tag = std::string(fc::rarityName(rarity)) + (o.foil ? kDot + std::string("Foil") : "");
+        font::drawCentered(tag, x + cardW / 2, y + 52 - lift, rarity == fc::kRare || o.foil ? pal::goldDark : pal::muted);
+        const std::vector<std::string> lines = font::wrap(fc::stickerText(o.type), cardW - 12);
+        for (size_t k = 0; k < lines.size() && k < 5; ++k)
+            font::drawCentered(lines[k], x + cardW / 2, y + 65 + static_cast<int>(k) * 9 - lift, pal::ink2);
+        font::drawCentered(fc::stickerPositional(o.type) ? "Where it sits matters" : "Works anywhere", x + cardW / 2,
+                           y + cardH - 12 - lift, fc::stickerPositional(o.type) ? pal::clubs : pal::muted);
+        if (!(g.meta.album >> o.type & 1u))
+            font::drawRight("NEW", x + cardW - 4, y + 4 - lift, pal::hearts);
+        if (st.focused) widget::focusRing(r);
+        std::vector<ui::TipLine> tip = widget::stickerLines(o.type, o.foil);
+        tip.push_back({"Click to keep it.", pal::clubs});
+        ui::tip(1800 + i, tip);
+        if (st.clicked && fc::takeOffer(g, i)) {
+            audio::play(audio::Buy, 1.0f, 1.2f);
+            app.overlay = Overlay::None;
+            app.saveSoon = true;
+            return;
+        }
+        x += cardW + gap;
+    }
+    const int bw = 90;
+    if (widget::button(1890, ui::Rect{cx - bw / 2, p.y + p.h - 28, bw, 20}, "Skip")) {
+        fc::skipOffer(g);
+        app.overlay = Overlay::None;
+        app.saveSoon = true;
+    } else if (g_in.back) {
+        // Esc points at Skip; a second Esc or Enter confirms.
+        if (ui::focused() == 1890) {
+            fc::skipOffer(g);
+            app.overlay = Overlay::None;
+            app.saveSoon = true;
+        } else {
+            ui::setFocus(1890);
+        }
+    }
+}
+
+void albumMenu(App& app) {
+    const fc::Meta& m = app.game.meta;
+    const int cols = 10, cell = 38, rows = (fc::kStickerCount + cols - 1) / cols;
+    const int w = cols * cell + 28;
+    const PanelBox p = openPanel(app, w, 40 + rows * cell + 52, "Sticker album");
+    const int cx = p.x + w / 2;
+    int found = 0, foil = 0;
+    for (int t = 0; t < fc::kStickerCount; ++t) {
+        found += (m.album >> t) & 1u;
+        foil += (m.albumFoil >> t) & 1u;
+    }
+    font::drawCentered(std::to_string(found) + " of " + std::to_string(fc::kStickerCount) + " found" + kDot +
+                           std::to_string(foil) + " in foil",
+                       cx, p.y + 27, pal::muted);
+    ui::setDefaultFocus(1990);
+    const int gx = p.x + 14, gy = p.y + 40;
+    for (int t = 0; t < fc::kStickerCount; ++t) {
+        const int x = gx + (t % cols) * cell, y = gy + (t / cols) * cell;
+        const ui::Rect r{x + 2, y + 2, cell - 4, cell - 4};
+        const ui::State st = ui::item(1900 + t, r);
+        const bool have = (m.album >> t) & 1u, shiny = (m.albumFoil >> t) & 1u;
+        art::box(r.x, r.y, r.w, r.h, st.hover || st.focused ? pal::paperHover : pal::paperShade, pal::paperShade);
+        if (have) {
+            widget::sticker(t, shiny, x + cell / 2 - 13, y + cell / 2 - 13, 3);
+        } else {
+            font::drawCentered("?", x + cell / 2 + 1, y + cell / 2 - 3, pal::muted);
+        }
+        if (st.focused) widget::focusRing(r);
+        if (have) {
+            std::vector<ui::TipLine> tip = widget::stickerLines(t, false);
+            tip.push_back({shiny ? std::string("Foil found too!") : "Not found in foil yet.",
+                           shiny ? pal::goldDark : pal::muted});
+            ui::tip(1900 + t, tip);
+        } else {
+            ui::tip(1900 + t, {{"Not found yet", pal::ink},
+                               {std::string(fc::rarityName(fc::stickerRarity(t))) + " sticker", pal::muted},
+                               {"Keep one from a pack to add it.", pal::muted}});
+        }
+    }
+    font::drawCentered("Stickers come off when a deck is sealed. The album keeps every kind you kept.", cx,
+                       gy + rows * cell + 4, pal::muted);
+    const int bw = 120;
+    if (widget::button(1990, ui::Rect{cx - bw / 2, p.y + p.h - 28, bw, 20}, "Back", art::ButtonStyle::Gold)) goBack(app);
+    else if (g_in.back) goBack(app);
+}
+
 } // namespace
 
 void frame(App& app) {
@@ -710,6 +842,8 @@ void frame(App& app) {
     case Overlay::ConfirmSeal: confirmSealMenu(app); break;
     case Overlay::Workshop: workshopMenu(app); break;
     case Overlay::Collection: collectionMenu(app); break;
+    case Overlay::Pack: packMenu(app); break;
+    case Overlay::Album: albumMenu(app); break;
     default: break;
     }
     ui::setLayer(0);

@@ -20,7 +20,7 @@ with the rules in an engine-free core library.
 | UX | Tooltips with before → after numbers, hints, keyboard and gamepad | No key remapping, no UI scale option |
 | Accessibility | Symbols as well as colours, reduced motion, shake toggle | No colour-blind palette, no localisation |
 | Platforms | Linux and Windows builds made; core runs anywhere | Windows exe not run yet; macOS untested (§6) |
-| Quality | 7,300+ unit checks, 3 scripted game tests, sanitizer-clean | – |
+| Quality | 8,200+ unit checks, 3 scripted game tests, sanitizer-clean | – |
 
 ## 2. Technology
 
@@ -234,6 +234,7 @@ purchase track); offline progress (§3.7) would help further.
 
 ### 3.7 What is missing as a game
 
+- **A build layer** is built: stickers (§3.8).
 - **The long-term loop** is built: see [docs/ENDGAME.md](docs/ENDGAME.md).
   A perfected deck can be sealed for Seals, which buy Workshop talents that
   make each new deck faster (100 → 10 minutes over ~14 decks, about
@@ -247,7 +248,24 @@ purchase track); offline progress (§3.7) would help further.
 - **Steam features.** Achievements and cloud saves are natural next steps.
   The save is a small text file, so Steam Cloud is trivial to support.
 
-### 3.8 Corrections to the concept document
+### 3.8 Stickers
+
+The per-deck build layer, like a Balatro run's Jokers (design in
+[docs/REDESIGN.md](docs/REDESIGN.md) §2, "As built").
+
+- **What they are:** 30 stickers go on the row's slots: 3 spots at first,
+  up to 8.
+- **Where they come from:** packs bought with points (keep 1 of 3), plus
+  free packs at milestones.
+- **The odds stay exact:** every effect is either a per-card lock chance,
+  a per-suit Tidy Piles pull, scoring, pace or prices.
+  `fc::dealOdds(GameState)` feeds the same closed-form formula as the
+  upgrades. `fc::ScoreContext` carries the scoring changes.
+- **Deal bonuses:** Rainbow, Royal Court, So Close and Piggy Bank pay once
+  all 52 cards are known.
+- **Sealing** clears the stickers; the album keeps every kind kept.
+
+### 3.9 Corrections to the concept document
 
 - **52! is listed 1,000 times too large.** Section 3 of the concept gives
   `80,658,175,170,943,878,571,660,636,856,403,766,975,289,505,440,883,277,824,000,000,000,000,000`

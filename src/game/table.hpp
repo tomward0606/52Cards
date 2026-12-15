@@ -8,6 +8,7 @@
 #include "../core/facts.hpp"
 #include "../core/rng.hpp"
 #include "../core/rules.hpp"
+#include "../core/stickers.hpp"
 #include "dealer.hpp"
 #include "fx.hpp"
 #include "ui.hpp"
@@ -48,7 +49,7 @@ private:
         int tableTop = 32, tableBottom = 194;
         int rowX = 4, rowY = 130;
         int deckX = 10, deckY = 54;
-        ui::Rect shuffle, autoSw, menu;
+        ui::Rect shuffle, autoSw, pack, menu;
         int sumX = 150, sumY = 44;
         int oddsRight = 636;
         int panelY = 202, panelH = 152, panelW = 204;
@@ -67,6 +68,12 @@ private:
     std::string hint() const;
     void nextFact();  // pick a new comparison for the odds readout
 
+    // Stickers.
+    void openPack();                    // buy or open a pack, then show the offer
+    void placeAt(int slot);             // stick the held sticker on a slot
+    void wiggleType(int type);          // the stickers of a type do a little hop
+    void previewAt(int slot);           // odds if the held sticker went on this slot
+
     int slotX(int p) const;
     Vector2 deckTop() const;
 
@@ -82,13 +89,16 @@ private:
     void drawUpgrade(int u, int x, int y, int w);
     void drawUpgradeIcon(int u, int x, int y);
     void drawRecords(int x, int y, int w, int h);
+    void drawStickers();
+    void drawPackButton();
+    void drawPlacing();
     void upgradeTip(int u);
     void slotTip(int p);
 
     App& app_;
     Dealer dealer_;
     Fx fx_;
-    fc::Rng dealRng_, fxRng_;
+    fc::Rng dealRng_, fxRng_, packRng_;
     fc::DealResult deal_{};
     bool shown_ = false;  // deal_ is (or is being) shown on the table
 
@@ -104,6 +114,16 @@ private:
     int bestBefore_ = 0;
 
     double odds_ = 0, oddsLogShown_ = -68;
+    fc::DealOdds dealOdds_{};  // per-card chances with this deck's stickers
+
+    // Stickers: the one in hand, where it came from (-1 = from a pack), the
+    // odds preview while choosing a slot, and little hops when they work.
+    int heldFrom_ = -1;
+    int previewSlot_ = -2;
+    double previewP_ = 0;
+    fc::DealOdds previewOdds_{};
+    std::array<float, fc::kCards> wiggle_{};
+    float packDenied_ = 0, placeDenied_ = 0, throwArmed_ = 0;
 
     // The comparison under the odds ("Same odds as ..."), and when to change it.
     fc::FactPicker facts_;

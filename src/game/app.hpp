@@ -10,7 +10,7 @@
 #include "settings.hpp"
 
 // Menus drawn over the current screen.
-enum class Overlay { None, Pause, Settings, Help, ConfirmNew, Win, ConfirmSeal, Workshop, Collection };
+enum class Overlay { None, Pause, Settings, Help, ConfirmNew, Win, ConfirmSeal, Workshop, Collection, Pack, Album };
 
 // Screen changes asked for during a frame, carried out at its end.
 enum class Request { None, Play, NewGame, Title, Quit, Sealed };  // Sealed: a deck was just sealed

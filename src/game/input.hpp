@@ -20,6 +20,7 @@ struct Input {
     bool back = false;        // Esc / Backspace / gamepad B
     bool shuffle = false;     // Space / gamepad X
     bool autoToggle = false;  // A / gamepad Y
+    bool stickers = false;    // S / gamepad left bumper: open a sticker pack
     bool pause = false;       // Esc / gamepad Start
     bool fullscreen = false;  // F11 / Alt+Enter
     bool tab = false;

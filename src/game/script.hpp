@@ -4,7 +4,7 @@
 //   wait N            run N frames
 //   move X Y          move the mouse (canvas pixels)
 //   click X Y         click at a point
-//   key NAME          press a key: SPACE ENTER ESCAPE A UP DOWN LEFT RIGHT TAB F11 0-9
+//   key NAME          press a key: SPACE ENTER ESCAPE A S UP DOWN LEFT RIGHT TAB F11 0-9
 //   shot FILE [S]     save the canvas as a PNG, scaled up S times (default 1)
 //   window W H        resize the window
 //   points N          set the points
@@ -15,19 +15,27 @@
 //   perfect           make the next deal perfect
 //   stat NAME N       set a record: deals, best, run, suits, time, perfects
 //   seals N           set the unspent Seals
-//   talent NAME N     set a talent: old-habits, big-tips, bulk-discount, warm-hands
+//   talent NAME N     set a talent: old-habits, big-tips, bulk-discount, warm-hands,
+//                     sticky-fingers
+//   sticker NAME SLOT [foil]  stick a sticker on the row (names in lower case,
+//                     hyphens for spaces: magnet, favourite-suit, twelves-enough)
+//   packs N           set the found packs waiting to be opened
+//   offer NAME ...    open a pack offering these stickers
 //   rule NAME         pick the House Rule for the next sealed deck:
 //                     none, court-holiday, tight-budget, low-ceiling, hands-on, slow-hands
 //   setting NAME N    music, sfx, shake, motion (reduced motion)
 //   go play|new|title open the game, start a new one or go to the title
-//   menu NAME         open pause, settings, help, confirm, win, seal, workshop or collection
+//   menu NAME         open pause, settings, help, confirm, win, seal, workshop, collection,
+//                     pack or album
 //   log TEXT          print a line
 //   expect WHAT ...   check the game state; a failed check makes the run
 //                     exit with code 2. WHAT is one of:
 //                       screen title|table    overlay none|pause|settings|help|confirm|win|
-//                                             seal|workshop|collection
+//                                             seal|workshop|collection|pack|album
 //                       level NAME N          deals N    points-at-least N    auto on|off
 //                       seals N    decks N    talent NAME N    rule NAME    back N
+//                       stickers N (on the row)    held yes|no    offer N    waiting N
+//                       album N (kinds kept)    sticker-at SLOT NAME|none
 //   quit              end the run
 #pragma once
 #include <sstream>

@@ -90,4 +90,44 @@ expect overlay win
 key ENTER
 wait 3
 expect overlay none
+# Stickers: that deal found five packs. S opens one; keep the first sticker,
+# stick it on slot 11, reload the game, then move it to slot 26.
+expect waiting 5
+key S
+wait 3
+expect overlay pack
+expect offer 3
+expect waiting 4
+click 204 177
+wait 3
+expect overlay none
+expect held yes
+expect album 1
+click 129 140
+wait 3
+expect held no
+expect stickers 1
+menu pause
+wait 2
+go title
+wait 5
+key ENTER
+wait 5
+expect screen table
+expect stickers 1
+expect waiting 4
+click 129 127
+wait 3
+expect held yes
+click 312 140
+wait 3
+expect held no
+expect sticker-at 10 none
+expect stickers 1
+menu album
+wait 3
+expect overlay album
+key ESCAPE
+wait 3
+expect overlay none
 quit

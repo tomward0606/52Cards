@@ -40,4 +40,12 @@ std::string waitString(double seconds);
 // n written with superscript digits.
 std::string superscript(int n);
 
+// A sticker: a 9x9 badge (times `scale`) with its 7x7 picture, filled by
+// family (odds, points, other) and edged by rarity. Foil ones shine.
+void sticker(int type, bool foil, int x, int y, int scale = 1, float alpha = 1.0f);
+Color stickerFill(int type);
+Color rarityColor(int rarity);
+// Tooltip lines for a sticker: name, rarity, what it does, where it works.
+std::vector<ui::TipLine> stickerLines(int type, bool foil);
+
 } // namespace widget

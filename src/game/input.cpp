@@ -18,7 +18,7 @@ bool keyHit(int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); }
 } // namespace
 
 void Input::update(const Canvas& canvas, float dt) {
-    up = down = left = right = confirm = back = shuffle = autoToggle = pause = fullscreen = tab = false;
+    up = down = left = right = confirm = back = shuffle = autoToggle = stickers = pause = fullscreen = tab = false;
     buyKey = -1;
     wheel = 0;
 
@@ -44,6 +44,7 @@ void Input::update(const Canvas& canvas, float dt) {
             case KEY_BACKSPACE: back = true; break;
             case KEY_SPACE: shuffle = true; break;
             case KEY_A: autoToggle = true; break;
+            case KEY_S: stickers = true; break;
             case KEY_F11: fullscreen = true; break;
             case KEY_TAB: tab = true; break;
             default:
@@ -80,6 +81,7 @@ void Input::update(const Canvas& canvas, float dt) {
     pause = IsKeyPressed(KEY_ESCAPE);
     shuffle = IsKeyPressed(KEY_SPACE);
     autoToggle = IsKeyPressed(KEY_A);
+    stickers = IsKeyPressed(KEY_S);
     fullscreen = IsKeyPressed(KEY_F11) || (alt && IsKeyPressed(KEY_ENTER));
     for (int k = KEY_ONE; k <= KEY_NINE; ++k)
         if (IsKeyPressed(k)) buyKey = k - KEY_ONE;
@@ -91,6 +93,7 @@ void Input::update(const Canvas& canvas, float dt) {
         back |= padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         shuffle |= padPressed(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
         autoToggle |= padPressed(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        stickers |= padPressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         pause |= padPressed(GAMEPAD_BUTTON_MIDDLE_RIGHT);
         const float ax = GetGamepadAxisMovement(kPad, GAMEPAD_AXIS_LEFT_X);
         const float ay = GetGamepadAxisMovement(kPad, GAMEPAD_AXIS_LEFT_Y);

@@ -1,7 +1,9 @@
 # 52 Cards: redesign proposals (for discussion)
 
 Status: **agreed**; being built in the order of §5.6. Built so far: §4
-option A (Tidy Piles) and §3 (the odds readout; see §3's "As built"). This doc covers four requests:
+option A (Tidy Piles), §3 (the odds readout) and §2 F1 (stickers); each
+has an "As built" note. Still to come: the new look (§1A). This doc covers
+four requests:
 
 1. A look of its own: keep the pixel art, the cuteness and the chill music,
    but move away from Balatro.
@@ -237,6 +239,54 @@ the per-deck layer, and House Rules can remove sticker spots.
 **Recommendation:** F1 with about 30 stickers at first, mostly **✓ exact**
 and **pts** types, so the odds stay exact. Leave the **~ sim** ideas until we
 decide whether simulated odds are acceptable (§5).
+
+**As built** (`src/core/stickers.cpp`; drawn in `src/game/table.cpp`):
+
+- **30 stickers**:
+  - 11 odds stickers change a card's lock chance or a suit's Tidy Piles
+    pull.
+  - 15 points stickers change scoring only.
+  - 4 others change pace, prices or packs.
+  - Rarities: 12 common, 13 uncommon, 5 rare.
+  - The perfect-deal odds stay exact. A unit test deals 200,000 times with
+    eight odds stickers on the row and matches the formula.
+- **Placement:**
+  - Every sticker goes on a slot, one per slot. Ten of them care which
+    slot.
+  - While you hold a sticker, the lock meters show what it would change
+    (green up, red down), with the change in odds.
+  - Click a sticker on the row to move it. Dropping it on another sticker
+    swaps the two. A new sticker dropped on an old one replaces it.
+  - "Throw away" asks twice.
+- **Spots:**
+  - 3 to start, +1 after 5 packs opened, +1 after 10.
+  - A fifth Workshop talent, **Sticky Fingers**, gives up to +3 more.
+  - The total is capped at 8.
+- **Packs:**
+  - 300 points, doubling each time (×3 under Tight Budget).
+  - Each shows 3 stickers (4 or 5 with Magnifier); keep one or skip.
+  - 1 in 12 is foil, which also gives points ×1.25.
+  - **Found packs** are free, once a deck each: the first full suit, runs
+    of 20, 30 and 40, and a perfect deck.
+  - An open pack and a sticker in hand are saved.
+- **Per deck:** sealing removes the stickers and resets packs. The
+  **Sticker album** (pause menu) keeps every kind you have kept, foil
+  included.
+- **Changes from the table above:**
+  - Seam became Pair: this slot and the next, both exact, score ×3.
+  - Not built: Lucky slot, Twins, Set, Last pile, the active stickers
+    (Coffee, Cut the deck, Second chance) and Alarm clock.
+  - New: Small Fry, Four-Leaf Clover, Homebody, Royal Guard, Bookends,
+    Magnifier.
+- **Balance**, using the simulator's new `--stickers` option (a full
+  build from the first deal, so an upper bound):
+  - No stickers: 1h33 to the first perfect deck.
+  - Five odds stickers: 1h15.
+  - Three points stickers: 57 minutes.
+  - With Glass and Spotlight added: about 37 minutes.
+  - Real decks gather stickers over time, so the real gain is smaller.
+  - The simulator found that Favourite Suit's penalty on the other suits
+    made decks *slower*, so the penalty was dropped.
 
 ---
 

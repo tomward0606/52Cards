@@ -11,6 +11,7 @@
 #include "../src/core/format.hpp"
 #include "../src/core/rules.hpp"
 #include "../src/core/save.hpp"
+#include "../src/core/stickers.hpp"
 
 using namespace fc;
 
@@ -585,6 +586,397 @@ static void testFacts() {
     CHECK(!factSeen(t.meta, 500));
 }
 
+// ---------------------------------------------------------------- stickers
+
+static GameState withStickers(const Levels& lv, std::initializer_list<std::pair<int, int>> list) {
+    GameState s;
+    s.lv = lv;
+    s.meta.talents[kStickyFingers] = 3;
+    s.packsOpened = 10;  // all 8 spots
+    for (const auto& [type, slot] : list) {
+        PlacedSticker p;
+        p.type = type;
+        p.slot = slot;
+        s.stickers.push_back(p);
+    }
+    return s;
+}
+
+static void testStickerCatalogue() {
+    CHECK(kStickerCount == 30);
+    int rares = 0;
+    for (int t = 0; t < kStickerCount; ++t) {
+        CHECK(std::string(stickerName(t)).size() > 2);
+        CHECK(std::string(stickerText(t)).back() == '.');
+        const char* const* icon = stickerIcon(t);
+        int ink = 0;
+        for (int y = 0; y < 7; ++y) {
+            CHECK(std::string(icon[y]).size() == 7);
+            for (int x = 0; x < 7; ++x) ink += icon[y][x] == '#';
+        }
+        CHECK(ink >= 8);
+        rares += stickerRarity(t) == kRare;
+    }
+    CHECK(rares == 5);
+    for (int a = 0; a < kStickerCount; ++a)
+        for (int b = a + 1; b < kStickerCount; ++b) CHECK(std::string(stickerName(a)) != stickerName(b));
+}
+
+static void testStickerOdds() {
+    const Levels lv = allSuits(12, 8);
+    const DealOdds base = dealOdds(lv);
+    // No stickers: the same odds as the levels alone.
+    GameState plain;
+    plain.lv = lv;
+    CHECK(perfectProbability(dealOdds(plain)) == perfectProbability(lv));
+
+    const GameState mag = withStickers(lv, {{kMagnet, 20}});
+    const DealOdds m = dealOdds(mag);
+    CHECK(std::fabs(m.lock[20] - (1 - (1 - base.lock[20]) * 0.7)) < 1e-12);
+    CHECK(std::fabs(m.lock[19] - (1 - (1 - base.lock[19]) * 0.9)) < 1e-12);
+    CHECK(std::fabs(m.lock[21] - (1 - (1 - base.lock[21]) * 0.9)) < 1e-12);
+    CHECK(m.lock[22] == base.lock[22] && m.lock[18] == base.lock[18]);
+    CHECK(perfectProbability(m) > perfectProbability(base));
+
+    const DealOdds a = dealOdds(withStickers(lv, {{kAnchor, 7}}));
+    CHECK(a.lock[7] == 1.0 && a.lock[8] == base.lock[8]);
+
+    // Favourite: its own section only.
+    const DealOdds f = dealOdds(withStickers(lv, {{kFavourite, 30}}));
+    CHECK(f.lock[26] > base.lock[26] && f.lock[38] > base.lock[38] && f.lock[0] == base.lock[0]);
+
+    const DealOdds h = dealOdds(withStickers(lv, {{kHomebody, 40}}));
+    CHECK(h.sort[kSpades] > base.sort[kSpades] && h.sort[kHearts] == base.sort[kHearts]);
+    const DealOdds nf = dealOdds(withStickers(lv, {{kNeatFreak, 0}}));
+    for (int sct = 0; sct < kSuits; ++sct) CHECK(nf.sort[sct] > base.sort[sct]);
+
+    // Underdog: the lowest suit (ties go to the later one).
+    Levels uneven = lv;
+    uneven[kDiamonds] = 3;
+    const DealOdds u = dealOdds(withStickers(uneven, {{kUnderdog, 0}}));
+    const DealOdds ub = dealOdds(uneven);
+    CHECK(u.lock[13] > ub.lock[13] && u.lock[0] == ub.lock[0] && u.lock[51] == ub.lock[51]);
+    const DealOdds tie = dealOdds(withStickers(lv, {{kUnderdog, 0}}));
+    CHECK(tie.lock[51] > base.lock[51] && tie.lock[0] == base.lock[0]);
+
+    // Court Jester: the Tens get the Jacks upgrade.
+    const DealOdds j = dealOdds(withStickers(lv, {{kCourtJester, 0}}));
+    CHECK(j.lock[8] > base.lock[8] && j.lock[7] == base.lock[7]);
+    CHECK(std::fabs(j.lock[8] - (1 - (1 - base.lock[8]) * (1 - rankLock(lv[kJacks])))) < 1e-12);
+
+    // Mirror copies the nearest sticker to its left, at its own slot.
+    const GameState mir = withStickers(lv, {{kMagnet, 5}, {kAnchor, 10}, {kMirror, 30}});
+    CHECK(effectiveSticker(mir, 2) == kAnchor);
+    CHECK(dealOdds(mir).lock[30] == 1.0);
+    const GameState lonely = withStickers(lv, {{kMirror, 3}, {kMagnet, 10}});
+    CHECK(effectiveSticker(lonely, 0) == -1);
+    CHECK(dealOdds(lonely).lock[3] == base.lock[3]);
+    const GameState mm = withStickers(lv, {{kSpotlight, 2}, {kMirror, 5}, {kMirror, 9}});
+    CHECK(effectiveSticker(mm, 2) == kSpotlight);
+
+    // A held sticker does nothing until it is on the row.
+    GameState held = withStickers(lv, {{kAnchor, 7}});
+    held.stickers[0].slot = -1;
+    CHECK(dealOdds(held).lock[7] == base.lock[7]);
+}
+
+// The exact formula still matches real deals with odds stickers on the row.
+static void testStickerOddsMatchDeals() {
+    const GameState s = withStickers(allSuits(18, 12), {{kMagnet, 4},
+                                                        {kAnchor, 20},
+                                                        {kHomebody, 30},
+                                                        {kFavourite, 45},
+                                                        {kRoyalGuard, 12},
+                                                        {kCourtJester, 0},
+                                                        {kSmallFry, 1},
+                                                        {kMirror, 25}});
+    const DealOdds o = dealOdds(s);
+    const double p = perfectProbability(o);
+    Rng rng(77);
+    const int n = 200000;
+    int hits = 0;
+    for (int i = 0; i < n; ++i) hits += scoreDeal(generateDeal(o, rng)).perfect;
+    const double measured = static_cast<double>(hits) / n;
+    const double sigma = std::sqrt(p * (1 - p) / n);
+    std::printf("  stickers: formula %.5f  measured %.5f\n", p, measured);
+    CHECK(p > perfectProbability(allSuits(18, 12)) * 1.5);
+    CHECK(std::fabs(measured - p) < 4.5 * sigma + 1e-6);
+}
+
+static Arrangement identity() {
+    Arrangement at;
+    for (int p = 0; p < kCards; ++p) at[p] = static_cast<int8_t>(p);
+    return at;
+}
+
+static void testStickerScoring() {
+    const Balance& b = balance();
+    const Levels lv{};
+    // Default context: the same as the plain rules.
+    Arrangement at = identity();
+    std::swap(at[0], at[13]);  // two rank matches
+    std::swap(at[30], at[31]); // two suit matches (and near misses)
+    const DealResult plain = scoreDeal(at, 2.0);
+    ScoreContext two;
+    two.multiplier = 2.0;
+    const DealResult same = scoreDeal(at, two);
+    CHECK(std::fabs(plain.total - same.total) < 1e-9 && same.bonuses.empty());
+
+    // Spotlight on slot 10: x10 for that exact card.
+    {
+        const GameState s = withStickers(lv, {{kSpotlight, 10}});
+        const ScoreContext c = scoreContext(s);
+        const DealResult r = scoreDeal(identity(), c);
+        CHECK(std::fabs(r.cards[10].points - b.exactPoints * 11 * 5) < 1e-9);
+        CHECK(std::fabs(r.cards[11].points - b.exactPoints * 12) < 1e-9);
+    }
+    // Bookmark: the run survives a miss on its slot.
+    {
+        const GameState s = withStickers(lv, {{kBookmark, 30}, {kBookmark, 31}});
+        const DealResult r = scoreDeal(at, scoreContext(s));
+        CHECK(r.cards[31].match == kSuitMatch);
+        CHECK(r.cards[32].combo == r.cards[29].combo + 1);  // both misses kept the run
+        const GameState one = withStickers(lv, {{kBookmark, 30}});
+        CHECK(scoreDeal(at, scoreContext(one)).cards[32].combo == 1);  // slot 31 still breaks it
+        const DealResult n = scoreDeal(at);
+        CHECK(n.cards[32].combo == 1);
+    }
+    // Pair: both exact, both x3.
+    {
+        const GameState s = withStickers(lv, {{kPair, 5}, {kPair, 29}});
+        const DealResult r = scoreDeal(at, scoreContext(s));
+        CHECK(std::fabs(r.cards[5].points - b.exactPoints * 5 * 3) < 1e-9);
+        CHECK(std::fabs(r.cards[6].points - b.exactPoints * 6 * 3) < 1e-9);
+        CHECK(std::fabs(r.cards[29].points - scoreDeal(at).cards[29].points) < 1e-9);  // 30 missed
+    }
+    // Lucky Sevens: every Seven, any match.
+    {
+        const GameState s = withStickers(lv, {{kLuckySevens, 0}});
+        const DealResult r = scoreDeal(identity(), scoreContext(s));
+        CHECK(std::fabs(r.cards[5].points - b.exactPoints * 6 * 7) < 1e-9);
+        CHECK(std::fabs(r.cards[18].points - b.exactPoints * 19 * 7) < 1e-9);
+    }
+    // Near Miss: a card one slot from home scores 10.
+    {
+        const GameState s = withStickers(lv, {{kNearMiss, 0}});
+        const DealResult r = scoreDeal(at, scoreContext(s));
+        CHECK(std::fabs(r.cards[30].points - b.exactPoints) < 1e-9);
+        CHECK(std::fabs(r.cards[0].points - b.rankPoints) < 1e-9);  // 13 slots away
+    }
+    // Twelve's Enough: a suit with one card out still pays its bonus.
+    {
+        Arrangement one = identity();
+        std::swap(one[3], one[16]);
+        const GameState s = withStickers(lv, {{kTwelve, 0}});
+        const DealResult r = scoreDeal(one, scoreContext(s));
+        CHECK(r.suitComplete[0] && r.suitComplete[1] && r.suitsCompleted == 4);
+        CHECK(scoreDeal(one).suitsCompleted == 2);
+    }
+    // So Close: exactly one swap, deal x10, paid as a bonus.
+    {
+        Arrangement one = identity();
+        std::swap(one[3], one[16]);
+        const GameState s = withStickers(lv, {{kSoClose, 0}});
+        const DealResult r = scoreDeal(one, scoreContext(s));
+        const DealResult n = scoreDeal(one);
+        CHECK(r.bonuses.size() == 1 && r.bonuses[0].kind == kBonusClose);
+        CHECK(std::fabs(r.total - n.total * 10) < 1e-6);
+        CHECK(scoreDeal(at, scoreContext(s)).bonuses.empty());  // 48 exact: no
+    }
+    // Rainbow and Royal Court stack one after the other.
+    {
+        const GameState s = withStickers(lv, {{kRainbow, 0}, {kRoyalCourt, 1}});
+        const DealResult r = scoreDeal(identity(), scoreContext(s));
+        const DealResult n = scoreDeal(identity());
+        CHECK(r.bonuses.size() == 2);
+        CHECK(std::fabs(r.total - n.total * 2 * std::pow(1.5, 4)) < 1e-6);
+        Arrangement noHearts = identity();
+        for (int k = 0; k < 6; ++k) std::swap(noHearts[2 * k], noHearts[2 * k + 1]);  // 0-11 out
+        std::swap(noHearts[12], noHearts[25]);
+        const DealResult nr = scoreDeal(noHearts, scoreContext(s));
+        CHECK(nr.bonuses.size() == 1 && nr.bonuses[0].kind == kBonusRoyal);  // Hearts has no 5 exact
+        CHECK(std::fabs(nr.bonuses[0].factor - 1.5 * 1.5) < 1e-9);  // Clubs and Spades only
+    }
+    // Piggy Bank: a share of the bank, at most the deal's own points.
+    {
+        GameState s = withStickers(lv, {{kPiggyBank, 0}});
+        s.points = 100000;
+        const DealResult r = scoreDeal(at, scoreContext(s));
+        CHECK(r.bonuses.size() == 1 && std::fabs(r.bonusTotal - 500) < 1e-9);
+        s.points = 1e12;
+        const DealResult big = scoreDeal(at, scoreContext(s));
+        CHECK(std::fabs(big.bonusTotal - std::floor(scoreDeal(at).total)) < 1e-6);
+    }
+    // Multipliers: Glass, Coupon, foil, Collector, Slow and Steady, Night Owl, Tally.
+    {
+        GameState s = withStickers(lv, {{kGlass, 0}, {kCoupon, 1}});
+        CHECK(std::fabs(scoreContext(s).multiplier - 3 * 0.8) < 1e-12);
+        s.stickers[0].foil = true;
+        CHECK(std::fabs(scoreContext(s).multiplier - 3 * 0.8 * kFoilBonus) < 1e-12);
+        const GameState col = withStickers(lv, {{kCollector, 0}, {kGlass, 1}, {kGlass, 2}, {kSpotlight, 3}});
+        CHECK(std::fabs(scoreContext(col).multiplier - 9 * 1.3) < 1e-9);  // 3 kinds
+        GameState slow = withStickers(lv, {{kSlowSteady, 0}});
+        CHECK(std::fabs(scoreContext(slow).multiplier - 2.0) < 1e-12);
+        slow.lv[kSpeed] = 6;
+        CHECK(scoreContext(slow).multiplier == 1.0);
+        const GameState owl = withStickers(lv, {{kNightOwl, 0}});
+        CHECK(scoreContext(owl).multiplier == 1.0 && scoreContext(owl, true).multiplier == 1.5);
+        GameState tally = withStickers(lv, {{kTally, 0}});
+        tally.stats.deals = 250;
+        CHECK(std::fabs(scoreContext(tally).multiplier - 1.10) < 1e-12);
+        tally.stats.deals = 100000;
+        CHECK(scoreContext(tally).multiplier == 3.0);
+        GameState tips = withStickers(lv, {});
+        tips.meta.talents[kBigTips] = 2;
+        CHECK(scoreContext(tips).multiplier == 2.0);
+    }
+    // Coupon and Metronome: prices and pace.
+    {
+        GameState s = withStickers(lv, {{kCoupon, 0}, {kMetronome, 9}});
+        CHECK(std::fabs(stickerPriceFactor(s) - 0.75) < 1e-12 && stickerPauseFactor(s) == 0.5);
+        CHECK(priceOf(s, kHearts) < upgradeCost(kHearts, 0));
+    }
+}
+
+static void testStickerPacks() {
+    GameState s;
+    CHECK(stickerSpots(s) == 3);
+    CHECK(packPrice(s) == 300 && !canBuyPack(s));
+    s.points = 1000;
+    Rng rng(5);
+    CHECK(buyPack(s, rng));
+    CHECK(std::fabs(s.points - 700) < 1e-9 && s.packsBought == 1 && packPrice(s) == 600);
+    CHECK(s.offer.size() == 3 && s.offer[0].type != s.offer[1].type && s.offer[1].type != s.offer[2].type);
+    CHECK(!buyPack(s, rng));  // one pack at a time
+    const int kept = s.offer[1].type;
+    CHECK(takeOffer(s, 1));
+    CHECK(s.offer.empty() && heldSticker(s) == 0 && (s.meta.album >> kept & 1u));
+    CHECK(!pickUp(s, 4));
+    CHECK(placeHeld(s, 4) == PlaceResult::Placed && stickerAt(s, 4) == 0 && heldSticker(s) < 0);
+
+    // Fill the three spots, then a fourth must go over an old one.
+    auto give = [&](int type) {
+        s.offer = {{type, false}};
+        CHECK(takeOffer(s, 0));
+    };
+    give(kMagnet);
+    CHECK(placeHeld(s, 10) == PlaceResult::Placed);
+    give(kAnchor);
+    CHECK(placeHeld(s, 20) == PlaceResult::Placed);
+    give(kPair);
+    CHECK(placeHeld(s, 30) == PlaceResult::Full && heldSticker(s) >= 0);
+    CHECK(placeHeld(s, 10) == PlaceResult::Replaced);
+    CHECK(stickersPlaced(s) == 3 && s.stickers[static_cast<size_t>(stickerAt(s, 10))].type == kPair);
+    // Moving swaps with a sticker in the way.
+    CHECK(pickUp(s, 20));
+    CHECK(placeHeld(s, 4, 20) == PlaceResult::Swapped);
+    CHECK(s.stickers[static_cast<size_t>(stickerAt(s, 4))].type == kAnchor && stickerAt(s, 20) >= 0);
+    CHECK(pickUp(s, 4));
+    discardHeld(s);
+    CHECK(stickersPlaced(s) == 2 && heldSticker(s) < 0);
+
+    // More spots after 5 and 10 packs, and from Sticky Fingers; never above 8.
+    s.packsOpened = 5;
+    CHECK(stickerSpots(s) == 4);
+    s.packsOpened = 10;
+    s.meta.talents[kStickyFingers] = 3;
+    CHECK(stickerSpots(s) == kStickerMaxSpots);
+    s.meta.talents[kStickyFingers] = 1;
+    CHECK(stickerSpots(s) == 6);
+
+    // Magnifier: one more on offer.
+    s.offer.clear();
+    give(kMagnifier);
+    CHECK(placeHeld(s, 40) == PlaceResult::Placed);
+    CHECK(packSize(s) == 4);
+    rollOffer(s, rng);
+    CHECK(s.offer.size() == 4);
+    skipOffer(s);
+    CHECK(s.offer.empty());
+
+    // Offers over many packs: every kind turns up, rares least, some foil.
+    std::array<int, kStickerCount> seen{};
+    int foil = 0, rare = 0, total = 0;
+    GameState t;
+    for (int i = 0; i < 4000; ++i) {
+        rollOffer(t, rng);
+        for (const StickerOffer& o : t.offer) {
+            ++seen[static_cast<size_t>(o.type)];
+            foil += o.foil;
+            rare += stickerRarity(o.type) == kRare;
+            ++total;
+        }
+    }
+    for (int k = 0; k < kStickerCount; ++k) CHECK(seen[static_cast<size_t>(k)] > 0);
+    CHECK(rare > total / 30 && rare < total / 8);
+    CHECK(foil > total / 16 && foil < total / 10);
+
+    // Found packs: once a deck for each milestone.
+    GameState f;
+    DealResult r = scoreDeal(identity());
+    recordDealStats(f, r);
+    CHECK(f.packsWaiting == kFoundCount && f.packsFoundNew == (1u << kFoundCount) - 1);
+    recordDealStats(f, r);
+    CHECK(f.packsWaiting == kFoundCount && f.packsFoundNew == 0);
+    CHECK(openFoundPack(f, rng) && f.packsWaiting == kFoundCount - 1 && f.packsOpened == 1 && f.packsBought == 0);
+    CHECK(!openFoundPack(f, rng));  // the offer is still waiting
+
+    // Glass breaks now and then; nothing else does.
+    GameState g = withStickers(Levels{}, {{kGlass, 3}, {kMagnet, 4}});
+    int breaks = 0;
+    for (int i = 0; i < 5000 && breaks == 0; ++i) breaks += static_cast<int>(afterDeal(g, rng).size());
+    CHECK(breaks == 1 && stickerAt(g, 3) < 0 && stickerAt(g, 4) >= 0);
+
+    // Sealing clears the deck's stickers and packs; the album stays.
+    GameState d = withStickers(Levels{}, {{kMagnet, 4}});
+    d.meta.album = 0b1011;
+    d.packsBought = 7;
+    d.packsWaiting = 2;
+    d.packsFound = 3;
+    d.stats.perfectDecks = 1;
+    CHECK(sealDeck(d, kNoRule) > 0);
+    CHECK(d.stickers.empty() && d.packsBought == 0 && d.packsWaiting == 0 && d.packsFound == 0);
+    CHECK(d.meta.album == 0b1011 && d.meta.talents[kStickyFingers] == 3);
+}
+
+static void testStickerSave() {
+    GameState s = withStickers(allSuits(5, 2), {{kMagnet, 4}, {kTally, 50}});
+    s.stickers[1].foil = true;
+    s.stickers[1].since = 1234;
+    PlacedSticker held;
+    held.type = kGlass;
+    s.stickers.push_back(held);
+    s.packsBought = 4;
+    s.packsOpened = 6;
+    s.packsWaiting = 2;
+    s.packsFound = 5;
+    s.meta.album = (uint64_t{1} << kMagnet) | (uint64_t{1} << kTally) | (uint64_t{1} << kGlass);
+    s.meta.albumFoil = uint64_t{1} << kTally;
+    GameState l;
+    CHECK(deserializeGame(serializeGame(s), l));
+    CHECK(l.stickers.size() == 3 && l.stickers[1].type == kTally && l.stickers[1].slot == 50 &&
+          l.stickers[1].foil && l.stickers[1].since == 1234);
+    CHECK(heldSticker(l) == 2 && l.stickers[2].type == kGlass);
+    CHECK(l.packsBought == 4 && l.packsOpened == 6 && l.packsWaiting == 2 && l.packsFound == 5);
+    CHECK(l.meta.album == s.meta.album && l.meta.albumFoil == s.meta.albumFoil);
+    CHECK(l.meta.talents[kStickyFingers] == 3);
+
+    // An offer waiting for a pick survives a reload.
+    GameState o;
+    o.offer = {{kRainbow, true}, {kPair, false}, {kClover, false}};
+    GameState lo;
+    CHECK(deserializeGame(serializeGame(o), lo));
+    CHECK(lo.offer.size() == 3 && lo.offer[0].type == kRainbow && lo.offer[0].foil && lo.offer[2].type == kClover);
+
+    // Junk is dropped: bad types, two on one slot, more than the spots allow.
+    std::string text = serializeGame(GameState{});
+    text += "stickers=99:3:0:0,1:3:0:0,2:3:0:0,4:5:0:0,5:6:0:0,6:7:0:0\nmeta.album=18446744073709551615\n";
+    GameState j;
+    CHECK(deserializeGame(text, j));
+    CHECK(stickersPlaced(j) == 3 && stickerAt(j, 3) >= 0 && j.stickers[0].type == 1);
+    CHECK(j.meta.album == (uint64_t{1} << kStickerCount) - 1);
+}
+
 int main() {
     std::printf("52 Cards core tests\n");
     testNames();
@@ -604,6 +996,12 @@ int main() {
     testFormatting();
     testPlainNumbers();
     testFacts();
+    testStickerCatalogue();
+    testStickerOdds();
+    testStickerOddsMatchDeals();
+    testStickerScoring();
+    testStickerPacks();
+    testStickerSave();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "stickers.hpp"
+
 namespace fc {
 
 namespace {
@@ -177,6 +179,12 @@ bool isValidArrangement(const Arrangement& at) {
 }
 
 DealResult scoreDeal(const Arrangement& at, double multiplier) {
+    ScoreContext ctx;
+    ctx.multiplier = multiplier;
+    return scoreDeal(at, ctx);
+}
+
+DealResult scoreDeal(const Arrangement& at, const ScoreContext& ctx) {
     const Balance& b = balance();
     DealResult r;
     r.at = at;
@@ -189,12 +197,12 @@ DealResult scoreDeal(const Arrangement& at, double multiplier) {
             ++run;
             cr.match = kExact;
             cr.combo = static_cast<uint8_t>(run);
-            cr.points = b.exactPoints * run;
+            cr.points = b.exactPoints * run * ctx.exactMult[p];
             ++r.exact;
             ++exactInSuit[suitOf(p)];
             r.bestCombo = std::max(r.bestCombo, run);
         } else {
-            run = 0;
+            if (!ctx.keepsRun[p]) run = 0;
             if (suitOf(c) == suitOf(p)) {
                 cr.match = kSuitMatch;
                 cr.points = b.suitPoints;
@@ -204,23 +212,71 @@ DealResult scoreDeal(const Arrangement& at, double multiplier) {
                 cr.points = b.rankPoints;
                 ++r.rankOnly;
             }
+            if (ctx.nearMissPoints > 0 && (c == p - 1 || c == p + 1))
+                cr.points = std::max(cr.points, ctx.nearMissPoints);
         }
+        cr.points *= ctx.rankMult[rankOf(p)];
         // The last slot of a section decides whether the whole suit landed.
-        if (rankOf(p) == kRanks - 1 && exactInSuit[suitOf(p)] == kRanks) {
+        if (rankOf(p) == kRanks - 1 && exactInSuit[suitOf(p)] >= ctx.suitBonusNeed) {
             cr.completesSuit = true;
             cr.bonus = b.suitBonus;
             r.suitComplete[suitOf(p)] = true;
             ++r.suitsCompleted;
         }
-        cr.points *= multiplier;
-        cr.bonus *= multiplier;
-        r.total += cr.points + cr.bonus;
+    }
+    // Pairs need both cards, so they are paid once the row is known.
+    for (int p = 0; p + 1 < kCards; ++p)
+        if (ctx.pairStart[p] && r.cards[p].match == kExact && r.cards[p + 1].match == kExact) {
+            r.cards[p].points *= ctx.pairMult;
+            r.cards[p + 1].points *= ctx.pairMult;
+        }
+    double cards = 0;
+    for (CardResult& cr : r.cards) {
+        cr.points *= ctx.multiplier;
+        cr.bonus *= ctx.multiplier;
+        cards += cr.points + cr.bonus;
     }
     r.perfect = r.exact == kCards;
+
+    // Deal-wide stickers multiply what the cards paid, one after another.
+    double running = cards;
+    auto multiply = [&](DealBonusKind kind, double factor) {
+        if (factor <= 1) return;
+        const double add = running * (factor - 1);
+        r.bonuses.push_back({kind, factor, add});
+        r.bonusTotal += add;
+        running += add;
+    };
+    if (ctx.rainbow > 1) {
+        bool all = true;
+        for (int s = 0; s < kSuits; ++s) all &= exactInSuit[s] >= ctx.rainbowNeed;
+        if (all) multiply(kBonusRainbow, ctx.rainbow);
+    }
+    if (ctx.royal > 1) {
+        int courts = 0;
+        for (int s = 0; s < kSuits; ++s) {
+            bool all = true;
+            for (int k = kJackRank; k < kRanks; ++k) all &= r.cards[s * kRanks + k].match == kExact;
+            courts += all;
+        }
+        if (courts > 0) multiply(kBonusRoyal, std::pow(ctx.royal, courts));
+    }
+    if (ctx.soClose > 1 && r.exact == kCards - 2) multiply(kBonusClose, ctx.soClose);
+    if (ctx.piggy > 0 && running > 0) {
+        const double add = std::floor(std::min(ctx.piggy, running));
+        if (add > 0) {
+            r.bonuses.push_back({kBonusPiggy, 1, add});
+            r.bonusTotal += add;
+            running += add;
+        }
+    }
+    r.total = running;
     return r;
 }
 
-double perfectProbability(const Levels& lv) {
+double perfectProbability(const Levels& lv) { return perfectProbability(dealOdds(lv)); }
+
+double perfectProbability(const DealOdds& odds) {
     // For each suit, u = its loose cards (they own exactly the u free slots in
     // its section). Of those, m are sorted: the m sorted cards land on their own
     // slots with probability (u-m)!/u!. The r = u-m unsorted cards from every
@@ -234,11 +290,11 @@ double perfectProbability(const Levels& lv) {
         std::array<double, kRanks + 1> pu{};
         pu[0] = 1;
         for (int i = 0; i < kRanks; ++i) {
-            const double p = lockChance(lv, s * kRanks + i);
+            const double p = odds.lock[s * kRanks + i];
             for (int u = i + 1; u >= 0; --u)
                 pu[u] = pu[u] * p + (u > 0 ? pu[u - 1] * (1 - p) : 0.0);
         }
-        const double q = sortChance(lv, s);
+        const double q = odds.sort[s];
         std::array<double, kRanks + 1> w{};
         for (int u = 0; u <= kRanks; ++u) {
             if (pu[u] == 0) continue;
@@ -295,10 +351,27 @@ void recordDealStats(GameState& s, const DealResult& r) {
     }
     s.history.push_back(static_cast<uint8_t>(r.exact));
     if (s.history.size() > static_cast<size_t>(kHistory)) s.history.erase(s.history.begin());
+
+    // Found packs: one for each milestone, once a deck.
+    uint32_t reached = 0;
+    if (r.suitsCompleted > 0) reached |= 1u << kFoundSuit;
+    if (r.bestCombo >= 20) reached |= 1u << kFoundRun20;
+    if (r.bestCombo >= 30) reached |= 1u << kFoundRun30;
+    if (r.bestCombo >= 40) reached |= 1u << kFoundRun40;
+    if (r.perfect) reached |= 1u << kFoundPerfect;
+    s.packsFoundNew = reached & ~s.packsFound;
+    s.packsFound |= reached;
+    for (int k = 0; k < kFoundCount; ++k) s.packsWaiting += (s.packsFoundNew >> k) & 1u;
+}
+
+void creditBonus(GameState& s, double points) {
+    s.points += points;
+    s.stats.earned += points;
 }
 
 void applyDeal(GameState& s, const DealResult& r) {
     for (const CardResult& c : r.cards) creditCard(s, c);
+    creditBonus(s, r.bonusTotal);
     recordDealStats(s, r);
 }
 
@@ -316,6 +389,7 @@ const TalentInfo kTalents[kTalentCount] = {
     {"Big Tips", 6, {6, 12, 18, 25, 32, 40}},
     {"Bulk Discount", 6, {5, 8, 12, 16, 20, 25}},
     {"Warm Hands", 3, {5, 8, 12}},
+    {"Sticky Fingers", 3, {8, 14, 22}},
 };
 const double kTipsMultiplier[7] = {1, 1.5, 2, 2.5, 3, 4, 5};
 constexpr int kWarmHandsStep = 3;  // Quick Hands levels per Warm Hands level
@@ -366,7 +440,7 @@ const char* backHint(int b) { return kBacks[b].hint; }
 
 double priceFactor(const GameState& s) {
     const double discount = 1.0 - 0.1 * std::clamp(s.meta.talents[kBulkDiscount], 0, 6);
-    return discount * (s.meta.rule == kTightBudget ? 3.0 : 1.0);
+    return discount * (s.meta.rule == kTightBudget ? 3.0 : 1.0) * stickerPriceFactor(s);
 }
 
 double priceOf(const GameState& s, int u) {

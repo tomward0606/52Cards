@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "../core/format.hpp"
+#include "../core/stickers.hpp"
 #include "audio.hpp"
 #include "palette.hpp"
 
@@ -76,5 +77,63 @@ std::string superscript(int n) {
 std::string oddsString(double p) { return fc::oddsWords(p).joined(); }
 
 std::string waitString(double s) { return fc::waitWords(s); }
+
+Color stickerFill(int type) {
+    switch (fc::stickerFamily(type)) {
+    case fc::kFamilyOdds: return pal::rgb(0xA8E6C1);    // mint
+    case fc::kFamilyPoints: return pal::goldLight;       // butter
+    default: return pal::rgb(0xF5B8D8);                  // pink
+    }
+}
+
+Color rarityColor(int rarity) {
+    if (rarity == fc::kRare) return pal::gold;
+    if (rarity == fc::kUncommon) return pal::rgb(0x8EC1FF);
+    return pal::white;
+}
+
+void sticker(int type, bool foil, int x, int y, int scale, float alpha) {
+    if (type < 0 || type >= fc::kStickerCount) return;
+    const char* const* icon = fc::stickerIcon(type);
+    const Color fill = pal::alpha(stickerFill(type), alpha);
+    const Color rim = pal::alpha(rarityColor(fc::stickerRarity(type)), alpha);
+    const Color ink = pal::alpha(pal::ink2, alpha);
+    const int k = scale;
+    auto corner = [](int px, int py) { return (px == 0 || px == 8) && (py == 0 || py == 8); };
+    // A soft shadow on the table; an ink outline when drawn large.
+    if (k == 1) {
+        for (int py = 0; py < 9; ++py)
+            for (int px = 0; px < 9; ++px)
+                if (!corner(px, py) && (px == 8 || py == 8))
+                    art::rect(x + px + 1, y + py + 1, 1, 1, pal::alpha(pal::ink, 0.3f * alpha));
+    } else {
+        art::rect(x - 1 + k, y - 1, 7 * k + 2, 9 * k + 2, pal::alpha(pal::ink, alpha));
+        art::rect(x - 1, y - 1 + k, 9 * k + 2, 7 * k + 2, pal::alpha(pal::ink, alpha));
+    }
+    const int phase = static_cast<int>(clock() * 14.0);
+    for (int py = 0; py < 9; ++py)
+        for (int px = 0; px < 9; ++px) {
+            if (corner(px, py)) continue;
+            Color c;
+            if (px == 0 || px == 8 || py == 0 || py == 8) c = rim;
+            else c = icon[py - 1][px - 1] == '#' ? ink : fill;
+            if (foil && ((px + py - phase) % 13 + 13) % 13 < 2) c = pal::mix(c, pal::white, 0.6f);
+            art::rect(x + px * k, y + py * k, k, k, c);
+        }
+}
+
+std::vector<ui::TipLine> stickerLines(int type, bool foil) {
+    const char* const kFamilies[3] = {"odds", "points", "other"};
+    std::vector<ui::TipLine> t;
+    t.push_back({std::string(fc::stickerName(type)) + (foil ? "  (foil)" : ""), pal::ink});
+    t.push_back({std::string(fc::rarityName(fc::stickerRarity(type))) + " " + kFamilies[fc::stickerFamily(type)] +
+                     " sticker",
+                 fc::stickerRarity(type) == fc::kRare ? pal::goldDark : pal::muted});
+    t.push_back({fc::stickerText(type), pal::ink2});
+    t.push_back({fc::stickerPositional(type) ? "Where it sits matters." : "Works from anywhere on the row.",
+                 pal::muted});
+    if (foil) t.push_back({"Foil: points x1.25 as well.", pal::goldDark});
+    return t;
+}
 
 } // namespace widget
