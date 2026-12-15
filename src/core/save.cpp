@@ -25,6 +25,7 @@ namespace {
 
 const char* const kUpgradeKeys[kUpgradeCount] = {"hearts", "diamonds", "clubs", "spades", "jacks",
                                                  "queens", "kings",  "aces",  "speed",  "auto"};
+const char* const kTalentKeys[kTalentCount] = {"oldHabits", "bigTips", "bulkDiscount", "warmHands"};
 
 std::string num(double v) {
     char buf[40];
@@ -75,6 +76,25 @@ std::string serializeGame(const GameState& s) {
     o << "history=";
     for (size_t i = 0; i < s.history.size(); ++i) o << (i ? "," : "") << static_cast<int>(s.history[i]);
     o << "\n";
+
+    const Meta& m = s.meta;
+    o << "meta.seals=" << m.seals << "\n";
+    for (int t = 0; t < kTalentCount; ++t) o << "meta.talent." << kTalentKeys[t] << "=" << m.talents[t] << "\n";
+    o << "meta.rule=" << m.rule << "\n";
+    o << "meta.rulesDone=" << m.rulesDone << "\n";
+    o << "meta.backs=" << m.backs << "\n";
+    o << "meta.back=" << m.back << "\n";
+    o << "meta.deals=" << m.deals << "\n";
+    o << "meta.perfects=" << m.perfects << "\n";
+    o << "meta.earned=" << num(m.earned) << "\n";
+    o << "meta.playSeconds=" << num(m.playSeconds) << "\n";
+    o << "meta.decks=" << m.decks.size() << "\n";
+    // rule, first perfect (s), sealed at (s), deals, perfect decks, Seals paid
+    for (size_t i = 0; i < m.decks.size(); ++i) {
+        const DeckRecord& d = m.decks[i];
+        o << "meta.deck." << i << "=" << d.rule << "," << num(d.firstPerfectSeconds) << "," << num(d.seconds) << ","
+          << d.deals << "," << d.perfects << "," << d.seals << "\n";
+    }
     return o.str();
 }
 
@@ -132,6 +152,42 @@ bool deserializeGame(const std::string& text, GameState& out) {
         if (s.history.size() > static_cast<size_t>(kHistory))
             s.history.erase(s.history.begin(), s.history.end() - kHistory);
     }
+
+    Meta& m = s.meta;
+    m.seals = std::max<int64_t>(0, getI("meta.seals", 0));
+    for (int t = 0; t < kTalentCount; ++t) {
+        const std::string key = std::string("meta.talent.") + kTalentKeys[t];
+        m.talents[t] = static_cast<int>(std::clamp<int64_t>(getI(key.c_str(), 0), 0, talentMax(t)));
+    }
+    m.rule = static_cast<int>(std::clamp<int64_t>(getI("meta.rule", kNoRule), kNoRule, kRuleCount - 1));
+    m.rulesDone = static_cast<uint32_t>(getI("meta.rulesDone", 0)) & ((1u << kRuleCount) - 1);
+    m.backs = (static_cast<uint32_t>(getI("meta.backs", 1)) & ((1u << kBackCount) - 1)) | 1u;
+    m.back = static_cast<int>(std::clamp<int64_t>(getI("meta.back", 0), 0, kBackCount - 1));
+    if (!(m.backs >> m.back & 1u)) m.back = kBackClassic;
+    m.deals = std::max<int64_t>(0, getI("meta.deals", 0));
+    m.perfects = std::max<int64_t>(0, getI("meta.perfects", 0));
+    m.earned = std::max(0.0, getD("meta.earned", 0));
+    m.playSeconds = std::max(0.0, getD("meta.playSeconds", 0));
+    const int64_t decks = std::clamp<int64_t>(getI("meta.decks", 0), 0, 100000);
+    for (int64_t i = 0; i < decks; ++i) {
+        const auto* v = get(("meta.deck." + std::to_string(i)).c_str());
+        if (!v) continue;
+        std::istringstream ds(*v);
+        std::string f[6];
+        for (auto& x : f) std::getline(ds, x, ',');
+        DeckRecord d;
+        d.rule = static_cast<int>(std::clamp<int64_t>(toInt(f[0], 0), kNoRule, kRuleCount - 1));
+        d.firstPerfectSeconds = std::max(0.0, toDouble(f[1], 0));
+        d.seconds = std::max(0.0, toDouble(f[2], 0));
+        d.deals = std::max<int64_t>(0, toInt(f[3], 0));
+        d.perfects = std::max<int64_t>(0, toInt(f[4], 0));
+        d.seals = static_cast<int>(std::clamp<int64_t>(toInt(f[5], 0), 0, 1000));
+        m.decks.push_back(d);
+    }
+    // Levels above what the House Rule allows can only come from an edited save.
+    for (int u = 0; u < kUpgradeCount; ++u) s.lv[u] = std::min(s.lv[u], levelCap(s, u));
+    if (s.lv[kAuto] == 0) s.autoDeal = false;
+
     out = s;
     return true;
 }

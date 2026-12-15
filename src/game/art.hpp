@@ -22,7 +22,9 @@ enum class ButtonStyle { Gold, Paper, Disabled };
 int button(int x, int y, int w, int h, ButtonStyle style, bool hover, bool pressed);
 
 void cardFace(int x, int y, int card, float alpha = 1.0f);
-void cardBack(int x, int y, float alpha = 1.0f);
+void cardBack(int x, int y, float alpha = 1.0f);           // in the chosen style
+void setCardBack(int style);                                 // fc::CardBack
+void cardBackStyle(int x, int y, int style, float alpha = 1.0f);  // a specific style (previews)
 void cardGhost(int x, int y, int card);
 // A card seen edge-on during a flip: `w` is its current width (odd, 1..kCardW),
 // centred on the card's usual position.

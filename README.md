@@ -27,6 +27,14 @@ game are in [DESIGN.md](DESIGN.md).
 | F11 or Alt+Enter | Full screen |
 | Gamepad | Stick/D-pad to move, A select, B back, X shuffle, Y Auto-Deal, Start menu |
 
+**After the first perfect deck** you can keep shuffling, or *seal* the deck
+(from the win screen or the Esc menu). Sealing starts a new deck from zero
+and pays Seals, which buy permanent talents in the Workshop: bigger points,
+cheaper upgrades, a head start. After three sealed decks, House Rules offer
+optional challenges with bigger rewards. Sealed decks and the card backs you
+earn are kept in the Collection. The design is in
+[docs/ENDGAME.md](docs/ENDGAME.md).
+
 The game saves on its own every 30 seconds, shortly after purchases and on
 quit. A copy of the previous save is kept as `save.txt.bak`.
 
@@ -157,11 +165,12 @@ ctest --test-dir build --output-on-failure
 
 | Test | What it does |
 |---|---|
-| `core_rules` | 327 checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation, scoring, prices, saves, number formatting |
+| `core_rules` | 383 checks on the rules: deals are always valid permutations, the shuffle is uniform with no upgrades, the exact perfect-deal formula matches simulation, scoring, prices, saves, number formatting, sealing, talents and House Rules |
 | `game_smoke` | Starts the real game and plays it from `tests/smoke.txt` with clicks and keys: deal, buy, auto-deal, pause, settings, title screen, a perfect deck and the win screen (22 checks) |
+| `game_endgame` | Plays the endgame from `tests/endgame.txt`: seal decks, buy talents, play a House Rule, pick a card back, and reload it all from the save (39 checks) |
 | `game_soak` | A long session (`tests/soak.txt`): every screen and menu, ten window sizes, full screen, tooltips everywhere, extreme numbers (25 checks; about 2 minutes, labelled `soak`; skip it with `ctest -LE soak`) |
 
-On Linux the two game tests need a display, so CMake registers them only when
+On Linux the game tests need a display, so CMake registers them only when
 `xvfb-run` is installed (`sudo apt install xvfb`). They run the game under a
 virtual X server.
 
@@ -220,7 +229,7 @@ tests/         unit tests and game scripts
 assets/        icons, Windows resource, Linux .desktop file, player README
 cmake/         MinGW-w64 toolchain file
 scripts/       release packaging
-docs/          screenshots
+docs/          screenshots, the endgame design (ENDGAME.md)
 external/      raylib 5.5, unmodified (zlib license)
 ```
 

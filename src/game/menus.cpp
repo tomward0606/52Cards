@@ -25,6 +25,8 @@ constexpr int kOverlayLayer = 10;
 
 const char* const kStar = "\xE2\x98\x85";
 const char* const kDot = " \xC2\xB7 ";
+const char* const kTimes = "\xC3\x97";
+const char* const kArrow = " \xE2\x86\x92 ";
 
 int rowSlotX(int rowX, int p) { return rowX + p * kPitch + (p / fc::kRanks) * kSectionGap; }
 
@@ -135,6 +137,10 @@ void TitleScreen::frame(float dt) {
         if (widget::button(2000, ui::Rect{bx, by, bw, bh}, "Play", art::ButtonStyle::Gold)) app_.request = Request::NewGame;
     }
     by += bh + gap;
+    if (has && !app_.game.meta.decks.empty()) {
+        if (widget::button(2005, ui::Rect{bx, by, bw, bh}, "Collection")) app_.openOverlay(Overlay::Collection);
+        by += bh + gap;
+    }
     if (widget::button(2002, ui::Rect{bx, by, bw, bh}, "How to play")) app_.openOverlay(Overlay::Help);
     by += bh + gap;
     if (widget::button(2003, ui::Rect{bx, by, bw, bh}, "Settings")) app_.openOverlay(Overlay::Settings);
@@ -151,7 +157,9 @@ void TitleScreen::frame(float dt) {
     // The saved game at a glance.
     if (has) {
         const fc::GameState& g = app_.game;
-        const std::string s = "Deal " + fc::withCommas(g.stats.deals) + kDot + "best " +
+        const std::string deck =
+            g.meta.decks.empty() ? std::string() : "Deck " + std::to_string(g.meta.decks.size() + 1) + kDot;
+        const std::string s = deck + "Deal " + fc::withCommas(g.stats.deals) + kDot + "best " +
                               std::to_string(g.stats.bestExact) + kStar + kDot + "odds " +
                               widget::oddsString(fc::perfectProbability(g.lv)) + kDot +
                               fc::durationText(g.stats.playSeconds) + " played";
@@ -194,7 +202,9 @@ PanelBox openPanel(App& app, int w, int h, const char* title) {
 
 void goBack(App& app) {
     audio::play(audio::Click);
-    if (app.overlay == Overlay::Settings || app.overlay == Overlay::Help) app.overlay = app.returnTo;
+    if (app.overlay == Overlay::Settings || app.overlay == Overlay::Help || app.overlay == Overlay::Workshop ||
+        app.overlay == Overlay::Collection)
+        app.overlay = app.returnTo;
     else app.overlay = Overlay::None;
     app.returnTo = Overlay::None;
 }
@@ -248,13 +258,31 @@ bool toggleRow(int id, int x, int y, int w, const char* label, bool& value) {
 }
 
 void pauseMenu(App& app) {
-    const int n = 5, bw = 150, bh = 22, gap = 6;
+    const fc::GameState& g = app.game;
+    const bool seal = fc::canSeal(g);
+    const bool workshop = !g.meta.decks.empty() || g.meta.seals > 0;
+    const bool collection = !g.meta.decks.empty();
+    const int n = 5 + seal + workshop + collection, bw = 150, bh = 22, gap = 6;
     const PanelBox p = openPanel(app, 190, 40 + n * (bh + gap) + 6, "Paused");
     ui::setDefaultFocus(1000);
     const int bx = p.x + p.w / 2 - bw / 2;
     int by = p.y + 36;
     if (widget::button(1000, ui::Rect{bx, by, bw, bh}, "Resume", art::ButtonStyle::Gold)) app.overlay = Overlay::None;
     by += bh + gap;
+    if (seal) {
+        const int pay = fc::sealsForDeck(g) + fc::ruleRewardDue(g);
+        if (widget::button(1005, ui::Rect{bx, by, bw, bh}, "Seal deck (+" + std::to_string(pay) + ")"))
+            app.overlay = Overlay::ConfirmSeal;
+        by += bh + gap;
+    }
+    if (workshop) {
+        if (widget::button(1006, ui::Rect{bx, by, bw, bh}, "Workshop")) app.openOverlay(Overlay::Workshop);
+        by += bh + gap;
+    }
+    if (collection) {
+        if (widget::button(1007, ui::Rect{bx, by, bw, bh}, "Collection")) app.openOverlay(Overlay::Collection);
+        by += bh + gap;
+    }
     if (widget::button(1001, ui::Rect{bx, by, bw, bh}, "How to play")) app.openOverlay(Overlay::Help);
     by += bh + gap;
     if (widget::button(1002, ui::Rect{bx, by, bw, bh}, "Settings")) app.openOverlay(Overlay::Settings);
@@ -353,8 +381,11 @@ void helpMenu(App& app) {
 void confirmNewMenu(App& app) {
     const int w = 260;
     const PanelBox p = openPanel(app, w, 104, "Start over?");
-    font::drawCentered("Your points, upgrades and records", p.x + w / 2, p.y + 36, pal::ink2);
-    font::drawCentered("will be erased. Settings are kept.", p.x + w / 2, p.y + 47, pal::ink2);
+    const bool meta = !app.game.meta.decks.empty() || app.game.meta.seals > 0;
+    font::drawCentered(meta ? "Points, upgrades, records, Seals, talents" : "Your points, upgrades and records",
+                       p.x + w / 2, p.y + 36, pal::ink2);
+    font::drawCentered(meta ? "and sealed decks will be erased." : "will be erased. Settings are kept.", p.x + w / 2,
+                       p.y + 47, pal::ink2);
     ui::setDefaultFocus(1301);
     const int bw = 104, by = p.y + 68;
     if (widget::button(1300, ui::Rect{p.x + w / 2 - bw - 6, by, bw, 22}, "Start over", art::ButtonStyle::Gold)) {
@@ -367,8 +398,8 @@ void confirmNewMenu(App& app) {
 
 void winMenu(App& app) {
     const fc::GameState& g = app.game;
-    const int w = 300;
-    const PanelBox p = openPanel(app, w, 170, "");
+    const int w = 330;
+    const PanelBox p = openPanel(app, w, 196, "");
     const int cx = p.x + w / 2;
     const std::string title = std::string(kStar) + " PERFECT DECK " + kStar;
     font::drawOutline(title, cx - font::width(title, font::Big) / 2, p.y + 10, pal::gold, pal::ink, font::Big);
@@ -387,15 +418,273 @@ void winMenu(App& app) {
     font::drawCentered("By luck alone, at one shuffle a second,", cx, y, pal::muted);
     font::drawCentered("that takes about " + widget::waitString(1.0 / fc::uniformPerfectProbability()) + ".", cx,
                        y + 10, pal::muted);
+    const int pay = fc::sealsForDeck(g) + fc::ruleRewardDue(g);
+    font::drawCentered("Seal this deck now for " + std::to_string(pay) + " Seals, or keep shuffling:", cx, y + 26,
+                       pal::ink2);
+    font::drawCentered("every 5 more perfect decks add 1 (up to +10).", cx, y + 36, pal::ink2);
     ui::setDefaultFocus(1400);
-    const int bw = 120, by = p.y + p.h - 30;
-    if (widget::button(1400, ui::Rect{cx - bw - 6, by, bw, 22}, "Keep shuffling", art::ButtonStyle::Gold))
+    const int bw = 98, by = p.y + p.h - 30;
+    if (widget::button(1400, ui::Rect{cx - bw / 2 - bw - 6, by, bw, 22}, "Keep shuffling", art::ButtonStyle::Gold))
         app.overlay = Overlay::None;
-    if (widget::button(1401, ui::Rect{cx + 6, by, bw, 22}, "Title screen")) {
+    if (widget::button(1402, ui::Rect{cx - bw / 2, by, bw, 22}, "Seal (+" + std::to_string(pay) + ")"))
+        app.overlay = Overlay::ConfirmSeal;
+    if (widget::button(1401, ui::Rect{cx + bw / 2 + 6, by, bw, 22}, "Title screen")) {
         app.overlay = Overlay::None;
         app.request = Request::Title;
     }
     if (g_in.back) app.overlay = Overlay::None;
+}
+
+// ---------------------------------------------------------------- endgame
+
+std::string minutesText(double seconds) {
+    const int m = static_cast<int>(std::lround(seconds / 60));
+    return m < 1 ? "under a minute" : std::to_string(m) + (m == 1 ? " minute" : " minutes");
+}
+
+void confirmSealMenu(App& app) {
+    const fc::GameState& g = app.game;
+    const int w = 320;
+    const bool rules = fc::rulesUnlocked(g) || g.meta.decks.size() + 1 >= static_cast<size_t>(fc::kRulesUnlockAt);
+    const PanelBox p = openPanel(app, w, rules ? 214 : 170, "Seal this deck?");
+    const int cx = p.x + w / 2;
+    const int base = fc::sealsForDeck(g), bonus = fc::sealBonus(g), reward = fc::ruleRewardDue(g);
+    const std::string pay = "+" + std::to_string(base + reward) + " Seals";
+    font::drawOutline(pay, cx - font::width(pay, font::Big) / 2, p.y + 32, pal::gold, pal::ink, font::Big);
+    std::string parts = "10 for the perfect deck";
+    if (bonus > 0) parts += ", +" + std::to_string(bonus) + " bonus";
+    if (reward > 0) parts += ", +" + std::to_string(reward) + " House Rule";
+    font::drawCentered(parts, cx, p.y + 54, pal::muted);
+    font::drawCentered("Points, upgrades and this deck's records start over.", cx, p.y + 70, pal::ink2);
+    font::drawCentered("Seals, talents and your Collection stay.", cx, p.y + 81, pal::ink2);
+    int y = p.y + 98;
+
+    // House Rule for the next deck: they open once three decks are sealed
+    // (counting this one).
+    if (rules) {
+        const ui::Rect r{p.x + 16, y, w - 32, 16};
+        const ui::State st = ui::item(1510, r);
+        int& rule = app.nextRule;
+        if (st.hover || st.focused) art::rect(r.x, r.y, r.w, r.h, pal::paperHover);
+        font::draw("Next deck's House Rule", r.x + 6, y + 5, pal::ink);
+        font::drawRight(std::string("< ") + fc::ruleName(rule) + " >", r.x + r.w - 6, y + 5, pal::ink);
+        if (st.focused) widget::focusRing(r);
+        int step = 0;
+        if (st.focused && g_in.left) step = -1;
+        if (st.focused && g_in.right) step = 1;
+        if (st.clicked && !ui::keyboardMode()) step = g_in.mouse.x < r.x + r.w - 50 ? 1 : (g_in.mouse.x < r.x + r.w - 25 ? -1 : 1);
+        if (step != 0) {
+            rule = (rule + step + fc::kRuleCount) % fc::kRuleCount;
+            audio::play(audio::Toggle);
+        }
+        font::drawCentered(fc::ruleText(rule), cx, y + 22, rule == fc::kNoRule ? pal::muted : pal::hearts);
+        std::string rew;
+        if (rule != fc::kNoRule)
+            rew = (g.meta.rulesDone >> rule & 1u) ? "Completed before: no reward this time."
+                                                   : "Seal a deck under it for +" + std::to_string(fc::ruleReward(rule)) +
+                                                         " Seals and a card back.";
+        font::drawCentered(rew, cx, y + 33, pal::clubs);
+        y += 46;
+    } else {
+        const int left = fc::kRulesUnlockAt - static_cast<int>(g.meta.decks.size()) - 1;
+        font::drawCentered("House Rules open after " + std::to_string(left + 1) + " sealed decks.", cx, y, pal::muted);
+        y += 14;
+    }
+
+    ui::setDefaultFocus(1501);
+    const int bw = 110, by = p.y + p.h - 30;
+    if (widget::button(1500, ui::Rect{cx - bw - 6, by, bw, 22}, "Seal deck", art::ButtonStyle::Gold)) {
+        app.lastSeals = fc::sealDeck(app.game, app.nextRule);
+        app.overlay = Overlay::None;
+        app.request = Request::Sealed;
+    }
+    if (widget::button(1501, ui::Rect{cx + 6, by, bw, 22}, "Cancel")) app.overlay = Overlay::None;
+    else if (g_in.back) goBack(app);
+}
+
+void talentIcon(int t, int x, int y) {
+    static const Color kColors[fc::kTalentCount] = {pal::clubs, pal::gold, pal::diamonds, pal::hearts};
+    static const char* const kGlyphs[fc::kTalentCount] = {"\xE2\x88\x9E", "+", "%", "\xC2\xBB"};
+    art::box(x, y, 18, 18, kColors[t], pal::ink);
+    art::rect(x + 1, y + 1, 16, 1, pal::alpha(pal::white, 0.35f));
+    font::drawCentered(kGlyphs[t], x + 9, y + 6, t == fc::kBigTips ? pal::ink : pal::white);
+}
+
+std::string talentEffect(int t, int lv) {
+    switch (t) {
+    case fc::kOldHabits: return lv > 0 ? "Every deck starts with Auto-Deal" : "Start every deck with Auto-Deal";
+    case fc::kBigTips: {
+        fc::Talents a{}, b{};
+        a[t] = lv;
+        b[t] = lv + 1;
+        auto x = [](double m) {
+            char buf[16];
+            std::snprintf(buf, sizeof buf, "%g", m);
+            return std::string(kTimes) + buf;
+        };
+        return "Points " + x(fc::pointMultiplier(a)) + (lv < fc::talentMax(t) ? kArrow + x(fc::pointMultiplier(b)) : "");
+    }
+    case fc::kBulkDiscount:
+    {
+        auto pct = [](int l) { return std::to_string(100 - l * 10) + "%"; };
+        return "Upgrade prices " + pct(lv) + (lv < fc::talentMax(t) ? kArrow + pct(lv + 1) : "");
+    }
+    default:
+        return "Start with Quick Hands Lv " + std::to_string(lv * 3) +
+               (lv < fc::talentMax(t) ? kArrow + std::to_string((lv + 1) * 3) : "");
+    }
+}
+
+// A typical time from a fresh deck to its first perfect deck, from the
+// balance simulator: about 100 minutes x E^-0.9, where E is the point
+// multiplier divided by the price factor (docs/ENDGAME.md).
+double typicalDeckSeconds(const fc::Talents& t) {
+    const double e = fc::pointMultiplier(t) / (1.0 - 0.1 * t[fc::kBulkDiscount]);
+    return 6000.0 * std::pow(e, -0.9);
+}
+
+void workshopMenu(App& app) {
+    fc::GameState& g = app.game;
+    const int w = 340, rowH = 30;
+    const PanelBox p = openPanel(app, w, 40 + fc::kTalentCount * rowH + 62, "Workshop");
+    font::drawRight(std::to_string(g.meta.seals) + " Seals", p.x + w - 14, p.y + 14, pal::goldDark);
+    ui::setDefaultFocus(1600);
+    int y = p.y + 34;
+    for (int t = 0; t < fc::kTalentCount; ++t) {
+        const int lv = g.meta.talents[t], mx = fc::talentMax(t);
+        const bool maxed = lv >= mx;
+        const int cost = fc::talentCost(t, lv);
+        const bool afford = fc::canBuyTalent(g, t);
+        const ui::Rect r{p.x + 10, y, w - 20, rowH - 2};
+        const ui::State st = ui::item(1600 + t, r);
+        if (st.hover || st.focused) art::rect(r.x, r.y, r.w, r.h, pal::paperHover);
+        if (t > 0) art::dottedH(r.x + 4, y - 1, r.w - 8, pal::paperShade);
+        talentIcon(t, r.x + 4, y + 5);
+        const int tx = r.x + 28, bx = r.x + r.w - 66;
+        font::draw(fc::talentName(t), tx, y + 4, pal::ink);
+        font::drawRight("Lv " + std::to_string(lv) + "/" + std::to_string(mx), bx - 6, y + 4,
+                        maxed ? pal::goldDark : pal::muted);
+        font::draw(talentEffect(t, lv), tx, y + 15, maxed ? pal::ink2 : pal::clubs);
+        const art::ButtonStyle style = afford ? art::ButtonStyle::Gold : art::ButtonStyle::Disabled;
+        const int off = art::button(bx, y + 5, 62, 18, style, st.hover || st.focused, st.down);
+        font::drawCentered(maxed ? std::string(kStar) + " MAX" : std::to_string(cost) + " Seals", bx + 31, y + 11 + off,
+                           maxed ? pal::goldDark : (afford ? pal::ink : pal::disabledText));
+        if (st.focused) widget::focusRing(r);
+        if (st.clicked) {
+            if (fc::buyTalent(g, t)) {
+                audio::play(audio::Buy);
+                app.saveSoon = true;
+            } else {
+                audio::play(audio::Denied);
+            }
+        }
+        y += rowH;
+    }
+    font::drawCentered("A typical new deck now: about " + minutesText(typicalDeckSeconds(g.meta.talents)) +
+                           " to a perfect deck.",
+                       p.x + w / 2, y + 6, pal::muted);
+    font::drawCentered("Talents are permanent. Earn Seals by sealing perfected decks.", p.x + w / 2, y + 17,
+                       pal::muted);
+    const int bw = 120;
+    if (widget::button(1690, ui::Rect{p.x + w / 2 - bw / 2, p.y + p.h - 28, bw, 20}, "Done", art::ButtonStyle::Gold))
+        goBack(app);
+    else if (g_in.back) goBack(app);
+}
+
+void collectionMenu(App& app) {
+    fc::GameState& g = app.game;
+    const fc::Meta& m = g.meta;
+    const int w = std::min(app.canvas.w - 30, 420);
+    const PanelBox p = openPanel(app, w, 252, "Collection");
+    const int cx = p.x + w / 2;
+
+    // Lifetime records.
+    double best = 0;
+    size_t bestIdx = 0;
+    for (size_t i = 0; i < m.decks.size(); ++i)
+        if (m.decks[i].firstPerfectSeconds > 0 && (best == 0 || m.decks[i].firstPerfectSeconds < best)) {
+            best = m.decks[i].firstPerfectSeconds;
+            bestIdx = i;
+        }
+    const int64_t lifePerfects = m.perfects + g.stats.perfectDecks;
+    font::drawCentered(std::to_string(m.decks.size()) + " sealed" + kDot + fc::withCommas(lifePerfects) +
+                           (lifePerfects == 1 ? " perfect deck" : " perfect decks") + kDot + "fastest " +
+                           (best > 0 ? fc::durationText(best) : "-"),
+                       cx, p.y + 32, pal::ink2);
+
+    // The shelf: one sealed deck per run (the latest that fit).
+    const int boxW = 16, boxH = 22, gapX = 6, gapY = 8;
+    const int perRow = std::max(1, (w - 32 + gapX) / (boxW + gapX));
+    const int rows = 2, fit = perRow * rows;
+    const int count = static_cast<int>(m.decks.size());
+    const int first = std::max(0, count - fit);
+    const int shelfX = p.x + (w - (perRow * (boxW + gapX) - gapX)) / 2, shelfY = p.y + 46;
+    for (int r = 0; r < rows; ++r)
+        art::rect(p.x + 12, shelfY + r * (boxH + gapY) + boxH, w - 24, 2, pal::paperShade);
+    for (int i = first; i < count; ++i) {
+        const int k = i - first;
+        const int x = shelfX + (k % perRow) * (boxW + gapX), y = shelfY + (k / perRow) * (boxH + gapY);
+        const fc::DeckRecord& d = m.decks[static_cast<size_t>(i)];
+        art::box(x, y, boxW, boxH, pal::paperShade, pal::ink);
+        art::cardBackStyle(x + 2, y + 2, i == static_cast<int>(bestIdx) && best > 0 ? fc::kBackGoldLeaf : fc::kBackClassic);
+        const Color seal = i == static_cast<int>(bestIdx) && best > 0 ? pal::gold : pal::hearts;
+        art::rect(x + 10, y + 13, 5, 5, seal);
+        art::frame(x + 10, y + 13, 5, 5, pal::ink);
+        ui::tipArea(ui::Rect{x, y, boxW, boxH},
+                    {{"Deck " + std::to_string(i + 1), pal::ink},
+                     {"First perfect deck after " + fc::durationText(d.firstPerfectSeconds), pal::ink2},
+                     {"Sealed after " + fc::durationText(d.seconds) + kDot + fc::withCommas(d.deals) + (d.deals == 1 ? " deal" : " deals"), pal::ink2},
+                     {fc::withCommas(d.perfects) + (d.perfects == 1 ? " perfect deck" : " perfect decks") + kDot + "+" + std::to_string(d.seals) + " Seals",
+                      pal::ink2},
+                     {d.rule != fc::kNoRule ? std::string("House Rule: ") + fc::ruleName(d.rule) : "", pal::hearts},
+                     {i == static_cast<int>(bestIdx) && best > 0 ? std::string(kStar) + " Your fastest deck" : "",
+                      pal::goldDark}});
+    }
+    if (count == 0) font::drawCentered("Seal a perfected deck to start your shelf.", cx, shelfY + 24, pal::muted);
+    if (first > 0) font::draw("+" + std::to_string(first) + " older", p.x + 14, shelfY + rows * (boxH + gapY) - 4, pal::muted);
+
+    // Card backs.
+    int y = shelfY + rows * (boxH + gapY) + 8;
+    font::draw("Card back", p.x + 14, y, pal::muted);
+    font::drawRight(fc::backName(m.back), p.x + w - 14, y, pal::ink);
+    y += 12;
+    const int cardGap = 8, total = fc::kBackCount * (art::kCardW + cardGap) - cardGap;
+    int x = cx - total / 2;
+    ui::setDefaultFocus(1790);
+    for (int b = 0; b < fc::kBackCount; ++b) {
+        const bool unlocked = m.backs >> b & 1u;
+        const ui::Rect r{x - 2, y - 2, art::kCardW + 4, art::kCardH + 4};
+        const ui::State st = ui::item(1710 + b, r);
+        if (unlocked) art::cardBackStyle(x, y, b);
+        else {
+            art::box(x, y, art::kCardW, art::kCardH, pal::paperShade, pal::muted);
+            font::drawCentered("?", x + art::kCardW / 2 + 1, y + 5, pal::muted);
+        }
+        if (b == m.back) art::frame(x - 2, y - 2, art::kCardW + 4, art::kCardH + 4, pal::gold);
+        if (st.focused) widget::focusRing(r);
+        if (st.clicked) {
+            if (unlocked) {
+                g.meta.back = b;
+                audio::play(audio::Toggle);
+                app.saveSoon = true;
+            } else {
+                audio::play(audio::Denied);
+            }
+        }
+        ui::tip(1710 + b, {{fc::backName(b), pal::ink},
+                           {unlocked ? (b == m.back ? "In use." : "Click to use it.") : fc::backHint(b),
+                            unlocked ? pal::ink2 : pal::muted}});
+        x += art::kCardW + cardGap;
+    }
+    y += art::kCardH + 10;
+    const double life = m.playSeconds + g.stats.playSeconds;
+    const int64_t lifeDeals = m.deals + g.stats.deals;
+    font::drawCentered("Play time " + fc::durationText(life) + kDot + fc::withCommas(lifeDeals) +
+                           (lifeDeals == 1 ? " deal" : " deals") + kDot + fc::shortNumber(m.earned + g.stats.earned) + " points earned",
+                       cx, y, pal::muted);
+    const int bw = 120;
+    if (widget::button(1790, ui::Rect{cx - bw / 2, p.y + p.h - 28, bw, 20}, "Back", art::ButtonStyle::Gold)) goBack(app);
+    else if (g_in.back) goBack(app);
 }
 
 } // namespace
@@ -409,6 +698,9 @@ void frame(App& app) {
     case Overlay::Help: helpMenu(app); break;
     case Overlay::ConfirmNew: confirmNewMenu(app); break;
     case Overlay::Win: winMenu(app); break;
+    case Overlay::ConfirmSeal: confirmSealMenu(app); break;
+    case Overlay::Workshop: workshopMenu(app); break;
+    case Overlay::Collection: collectionMenu(app); break;
     default: break;
     }
     ui::setLayer(0);

@@ -10,10 +10,10 @@
 #include "settings.hpp"
 
 // Menus drawn over the current screen.
-enum class Overlay { None, Pause, Settings, Help, ConfirmNew, Win };
+enum class Overlay { None, Pause, Settings, Help, ConfirmNew, Win, ConfirmSeal, Workshop, Collection };
 
 // Screen changes asked for during a frame, carried out at its end.
-enum class Request { None, Play, NewGame, Title, Quit };
+enum class Request { None, Play, NewGame, Title, Quit, Sealed };  // Sealed: a deck was just sealed
 
 struct App {
     Canvas canvas;
@@ -30,6 +30,8 @@ struct App {
     uint64_t seed = 0;
     float saveTimer = 0;        // autosave countdown
     bool saveSoon = false;      // something worth saving changed
+    int nextRule = 0;           // House Rule picked for the next deck (fc::Rule)
+    int lastSeals = 0;          // Seals paid by the deck just sealed
 
     bool loadGame();
     bool saveGame();

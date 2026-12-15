@@ -220,6 +220,7 @@ int main(int argc, char** argv) {
 
         app.canvas.begin();
         ClearBackground(pal::sky);
+        art::setCardBack(app.game.meta.back);
         if (app.inGame) table.frame(dt);
         else title.frame(dt);
         menus::frame(app);
@@ -271,6 +272,13 @@ int main(int argc, char** argv) {
             app.inGame = false;
             app.overlay = Overlay::None;
             title.enter();
+            break;
+        case Request::Sealed:
+            table.celebrateSeal(app.lastSeals);
+            app.returnTo = Overlay::None;
+            app.overlay = Overlay::Workshop;
+            app.nextRule = fc::kNoRule;
+            app.saveGame();
             break;
         case Request::Quit: app.quit = true; break;
         case Request::None: break;

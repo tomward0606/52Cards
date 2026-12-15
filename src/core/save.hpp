@@ -8,7 +8,7 @@
 
 namespace fc {
 
-constexpr int kSaveVersion = 1;
+constexpr int kSaveVersion = 2;  // 2: endgame (meta.*)
 
 std::string serializeGame(const GameState& s);
 // Unknown keys are ignored and missing keys keep their defaults, so older and

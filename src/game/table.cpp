@@ -81,6 +81,16 @@ void TableScreen::enter() {
 
 void TableScreen::settle() { dealer_.finishNow(*this); }
 
+void TableScreen::celebrateSeal(int seals) {
+    const double oddsBefore = oddsLogShown_;
+    enter();
+    oddsLogShown_ = oddsBefore;  // the odds readout slides back to 1 in 8.07x10^67
+    audio::play(audio::SuitDone);
+    fx_.confetti(L.W, 90, fxRng_);
+    fx_.kick(2.0f);
+    fx_.showBanner("DECK SEALED", "+" + std::to_string(seals) + " Seals. A fresh deck awaits.", pal::gold, 3.0f);
+}
+
 void TableScreen::refresh() {
     odds_ = fc::perfectProbability(app_.game.lv);
     expect_ = expectFor(app_.game.lv);
@@ -95,7 +105,7 @@ TableScreen::Expect TableScreen::expectFor(const fc::Levels& lv) const {
     constexpr int kDeals = 1500;
     Expect e;
     for (int i = 0; i < kDeals; ++i) {
-        const fc::DealResult d = fc::scoreDeal(fc::generateDeal(odds, rng));
+        const fc::DealResult d = fc::scoreDeal(fc::generateDeal(odds, rng), fc::pointMultiplier(app_.game));
         e.exact += d.exact;
         e.points += d.total;
     }
@@ -107,7 +117,7 @@ TableScreen::Expect TableScreen::expectFor(const fc::Levels& lv) const {
 const TableScreen::Expect& TableScreen::nextExpect(int u) {
     if (!nextValid_[u]) {
         fc::Levels lv = app_.game.lv;
-        if (lv[u] < fc::maxLevel(u)) ++lv[u];
+        if (lv[u] < fc::levelCap(app_.game, u)) ++lv[u];
         next_[u] = expectFor(lv);
         nextValid_[u] = true;
     }
@@ -228,7 +238,7 @@ void TableScreen::startDeal() {
         for (int p = 0; p < fc::kCards; ++p) at[p] = static_cast<int8_t>(p);
         forcePerfect_ = false;
     }
-    deal_ = fc::scoreDeal(at);
+    deal_ = fc::scoreDeal(at, fc::pointMultiplier(g));
     shown_ = true;
     liveGain_ = 0;
     liveExact_ = liveSuit_ = liveRank_ = liveRun_ = liveBestRun_ = 0;
@@ -672,7 +682,9 @@ void TableScreen::drawControls() {
     // Auto-deal switch (once bought).
     const ui::Rect& a = L.autoSw;
     if (g.lv[fc::kAuto] == 0) {
-        const std::string text = "Auto-Deal: " + fc::wholeNumber(fc::upgradeCost(fc::kAuto, 0));
+        const std::string text = fc::blockedByRule(g, fc::kAuto)
+                                     ? std::string("No Auto-Deal")
+                                     : "Auto-Deal: " + fc::wholeNumber(fc::priceOf(g, fc::kAuto));
         font::drawCentered(text, a.cx(), a.y + 4, pal::onSkyMuted);
         ui::tipArea(a, {{"Auto-Deal", pal::ink},
                         {"Buy it in the Dealer panel to have the deck shuffle and deal by itself.", pal::ink2}});
@@ -795,7 +807,9 @@ void TableScreen::drawTopBar() {
 
     // Deal counter and play time.
     const int rx = L.menu.x - 8;
-    font::drawRight("Deal " + fc::withCommas(g.stats.deals), rx, 6, pal::onSky);
+    const std::string deck =
+        g.meta.decks.empty() ? std::string() : "Deck " + std::to_string(g.meta.decks.size() + 1) + kDot;
+    font::drawRight(deck + "Deal " + fc::withCommas(g.stats.deals), rx, 6, pal::onSky);
     font::drawRight(fc::durationText(g.stats.playSeconds), rx, 17, pal::onSkyMuted);
 
     // Menu button
@@ -857,9 +871,10 @@ void TableScreen::drawUpgradeIcon(int u, int x, int y) {
 void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     fc::GameState& g = app_.game;
     const int lv = g.lv[u], mx = fc::maxLevel(u);
-    const bool maxed = lv >= mx;
+    const bool maxed = fc::isMaxed(g, u);
+    const bool ruled = maxed && fc::blockedByRule(g, u);  // stopped by the House Rule
     const bool ownedAuto = u == fc::kAuto && lv > 0;
-    const double cost = maxed ? 0 : fc::upgradeCost(u, lv);
+    const double cost = maxed ? 0 : fc::priceOf(g, u);
     const bool afford = !maxed && g.points >= cost;
 
     const ui::Rect r{x, y, w, kEntryH - 1};
@@ -910,8 +925,9 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
         const int barX = tx, barY = y + 25, barW = bx - 6 - tx;
         const int seg = std::max(1, (barW + 1) / mx - 1);
         const Color on = upgradeColor(u);
+        const int cap = fc::levelCap(g, u);
         for (int i = 0; i < mx; ++i)
-            art::rect(barX + i * (seg + 1), barY, seg, 3, i < lv ? on : pal::paperShade);
+            art::rect(barX + i * (seg + 1), barY, seg, i < cap ? 3 : 1, i < lv ? on : pal::paperShade);
     }
 
     // Cost button (a switch once Auto-Deal is owned).
@@ -928,7 +944,10 @@ void TableScreen::drawUpgrade(int u, int x, int y, int w) {
     }
     std::string label;
     Color lc = pal::ink;
-    if (maxed && !ownedAuto) {
+    if (ruled && !ownedAuto) {
+        label = "RULE";
+        lc = pal::muted;
+    } else if (maxed && !ownedAuto) {
         label = std::string(kStar) + " MAX";
         lc = pal::goldDark;
     } else if (ownedAuto) {
@@ -961,9 +980,25 @@ void TableScreen::drawRecords(int x, int y, int w, int h) {
     row(0, 2, "Per deal", fc::shortNumber(std::round(expect_.points)), pal::ink);
     row(1, 2, "Perfect", fc::withCommas(s.perfectDecks), s.perfectDecks > 0 ? pal::goldDark : pal::ink);
 
-    // Sparkline: exact cards in each of the recent deals.
     const int sy = y + 46, sh = h - 48;
-    if (sh >= 6 && !g.history.empty()) {
+    if (fc::canSeal(g) && sh >= 6) {
+        // Seal meter: what sealing pays now, and the bonus filling up.
+        const int bonus = fc::sealBonus(g), due = fc::ruleRewardDue(g);
+        const int total = fc::sealsForDeck(g) + due;
+        font::draw("Seal: +" + std::to_string(total) + " Seals", x + 6, sy, pal::goldDark);
+        font::drawRight("bonus " + std::to_string(bonus) + "/10", x + w - 6, sy, pal::muted);
+        const int mw = w - 12, my = sy + 10;
+        art::rect(x + 6, my, mw, 3, pal::paperShade);
+        art::rect(x + 6, my, mw * bonus / 10, 3, pal::gold);
+        ui::tipArea(ui::Rect{x, sy - 2, w, 16},
+                    {{"Seal this deck", pal::ink},
+                     {"Sealing pays 10 Seals, plus 1 for every 5 more perfect decks (up to +10).", pal::ink2},
+                     {due > 0 ? "House Rule reward: +" + std::to_string(due) + " Seals" : "", pal::clubs},
+                     {"Seals buy permanent talents in the Workshop.", pal::ink2},
+                     {"Points and upgrades start over; Seals and talents stay.", pal::muted},
+                     {"Seal from the menu (Esc).", pal::muted}});
+    } else if (sh >= 6 && !g.history.empty()) {
+        // Sparkline: exact cards in each of the recent deals.
         const int n = std::min<int>(static_cast<int>(g.history.size()), (w - 12) / 2);
         const int start = static_cast<int>(g.history.size()) - n;
         for (int i = 0; i < n; ++i) {
@@ -990,7 +1025,7 @@ void TableScreen::drawRecords(int x, int y, int w, int h) {
 void TableScreen::upgradeTip(int u) {
     const fc::GameState& g = app_.game;
     const int lv = g.lv[u], mx = fc::maxLevel(u);
-    const bool maxed = lv >= mx;
+    const bool maxed = fc::isMaxed(g, u);
     std::vector<ui::TipLine> t;
     const std::string lvText = "  Lv " + std::to_string(lv) + "/" + std::to_string(mx);
     fc::Levels nx = g.lv;
@@ -1055,12 +1090,15 @@ void TableScreen::upgradeTip(int u) {
     }
 
     t.push_back({"", pal::ink});
-    if (maxed && u != fc::kAuto) {
+    if (maxed && fc::blockedByRule(g, u) && !(u == fc::kAuto && lv > 0)) {
+        t.push_back({std::string("House Rule ") + fc::ruleName(g.meta.rule) + ": " + fc::ruleText(g.meta.rule),
+                     pal::hearts});
+    } else if (maxed && u != fc::kAuto) {
         t.push_back({std::string(kStar) + " Fully upgraded", pal::goldDark});
     } else if (u == fc::kAuto && lv > 0) {
         t.push_back({std::string("Owned. Click to switch it ") + (g.autoDeal ? "off." : "on."), pal::muted});
     } else {
-        const double cost = fc::upgradeCost(u, lv);
+        const double cost = fc::priceOf(g, u);
         const bool afford = g.points >= cost;
         t.push_back({"Cost: " + fc::wholeNumber(cost) + " points   Key: " + keyName(u),
                      afford ? pal::clubs : pal::hearts});
@@ -1140,6 +1178,12 @@ std::string TableScreen::hint() const {
     if (g.lv[fc::kAuto] > 0 && !g.autoDeal) return "Auto-Deal is off. Press A to switch it on.";
     if (suitMax == 0 && courtSum == 0)
         return "Save up for a suit upgrade: all 13 of its cards land in place more often.";
+    if (fc::canSeal(g) && fc::sealBonus(g) < 10 && static_cast<int>(app_.clock / 14.0) % 2 == 0)
+        return "Seal this deck from the menu for " + std::to_string(fc::sealsForDeck(g) + fc::ruleRewardDue(g)) +
+               " Seals, or deal more perfect decks for a bigger bonus.";
+    if (fc::canSeal(g) && fc::sealBonus(g) >= 10) return "Seal bonus full: seal this deck from the menu (Esc).";
+    if (g.meta.rule != fc::kNoRule && static_cast<int>(app_.clock / 14.0) % 3 == 0)
+        return std::string("House Rule ") + fc::ruleName(g.meta.rule) + ": " + fc::ruleText(g.meta.rule);
     static const char* const kTips[] = {
         "Hover any card to see its chance of landing in place.",
         "A whole suit in place pays a big bonus.",

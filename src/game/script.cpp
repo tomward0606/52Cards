@@ -38,6 +38,22 @@ int upgradeByName(const std::string& n) {
     return -1;
 }
 
+const char* const kRuleNames[fc::kRuleCount] = {"none", "court-holiday", "tight-budget", "low-ceiling", "hands-on",
+                                                "slow-hands"};
+
+int talentByName(const std::string& n) {
+    static const char* const kNames[fc::kTalentCount] = {"old-habits", "big-tips", "bulk-discount", "warm-hands"};
+    for (int t = 0; t < fc::kTalentCount; ++t)
+        if (n == kNames[t]) return t;
+    return -1;
+}
+
+int ruleByName(const std::string& n) {
+    for (int r = 0; r < fc::kRuleCount; ++r)
+        if (n == kRuleNames[r]) return r;
+    return -1;
+}
+
 } // namespace
 
 bool Script::load(const std::string& path) {
@@ -74,7 +90,8 @@ void Script::expect(App& app, std::istringstream& ss) {
         got = app.inGame ? "table" : "title";
     } else if (what == "overlay") {
         ss >> want;
-        static const char* const kNames[] = {"none", "pause", "settings", "help", "confirm", "win"};
+        static const char* const kNames[] = {"none", "pause",   "settings", "help",      "confirm",
+                                             "win",  "seal",    "workshop", "collection"};
         got = kNames[static_cast<int>(app.overlay)];
     } else if (what == "level") {
         std::string name;
@@ -92,6 +109,23 @@ void Script::expect(App& app, std::istringstream& ss) {
     } else if (what == "auto") {
         ss >> want;
         got = app.game.autoDeal ? "on" : "off";
+    } else if (what == "seals") {
+        ss >> want;
+        got = std::to_string(app.game.meta.seals);
+    } else if (what == "decks") {
+        ss >> want;
+        got = std::to_string(app.game.meta.decks.size());
+    } else if (what == "talent") {
+        std::string name;
+        ss >> name >> want;
+        const int t = talentByName(name);
+        got = t >= 0 ? std::to_string(app.game.meta.talents[t]) : "?";
+    } else if (what == "rule") {
+        ss >> want;
+        got = kRuleNames[app.game.meta.rule];
+    } else if (what == "back") {
+        ss >> want;
+        got = std::to_string(app.game.meta.back);
     } else {
         std::fprintf(stderr, "script: unknown expectation '%s'\n", what.c_str());
         failed_ = true;
@@ -159,7 +193,7 @@ void Script::step(App& app, TableScreen& table) {
             ss >> name >> n;
             const int u = upgradeByName(name);
             if (u >= 0) {
-                app.game.lv[u] = std::clamp(n, 0, fc::maxLevel(u));
+                app.game.lv[u] = std::clamp(n, 0, fc::levelCap(app.game, u));
                 table.refresh();
             }
         } else if (cmd == "auto") {
@@ -167,6 +201,23 @@ void Script::step(App& app, TableScreen& table) {
             ss >> v;
             app.game.autoDeal = v == "on";
             if (app.game.autoDeal) app.game.lv[fc::kAuto] = 1;
+        } else if (cmd == "seals") {
+            ss >> app.game.meta.seals;
+        } else if (cmd == "talent") {
+            std::string name;
+            int n = 0;
+            ss >> name >> n;
+            const int t = talentByName(name);
+            if (t >= 0) {
+                app.game.meta.talents[t] = std::clamp(n, 0, fc::talentMax(t));
+                fc::applyStartingTalents(app.game);
+                table.refresh();
+            }
+        } else if (cmd == "rule") {
+            std::string name;
+            ss >> name;
+            const int r = ruleByName(name);
+            if (r >= 0) app.nextRule = r;  // for the next sealed deck
         } else if (cmd == "deal") {
             table.scriptDeal();
         } else if (cmd == "finish") {
@@ -183,6 +234,7 @@ void Script::step(App& app, TableScreen& table) {
             else if (name == "run") st.bestCombo = static_cast<int>(v);
             else if (name == "suits") st.suitsCompleted = static_cast<int64_t>(v);
             else if (name == "time") st.playSeconds = v;
+            else if (name == "perfects") st.perfectDecks = static_cast<int64_t>(v);
         } else if (cmd == "setting") {
             std::string name;
             int v = 0;
@@ -207,6 +259,9 @@ void Script::step(App& app, TableScreen& table) {
             else if (name == "help") app.openOverlay(Overlay::Help);
             else if (name == "confirm") app.openOverlay(Overlay::ConfirmNew);
             else if (name == "win") app.openOverlay(Overlay::Win);
+            else if (name == "seal") app.openOverlay(Overlay::ConfirmSeal);
+            else if (name == "workshop") app.openOverlay(Overlay::Workshop);
+            else if (name == "collection") app.openOverlay(Overlay::Collection);
             else if (name == "none") app.overlay = Overlay::None;
         } else if (cmd == "expect") {
             expect(app, ss);

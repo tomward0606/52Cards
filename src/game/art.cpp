@@ -10,7 +10,6 @@ namespace art {
 
 namespace {
 
-Texture2D g_back{};
 
 const char* const kSuitGlyph[4] = {"\xE2\x99\xA5", "\xE2\x99\xA6", "\xE2\x99\xA3", "\xE2\x99\xA0"};  // ♥ ♦ ♣ ♠
 
@@ -24,35 +23,84 @@ void cardBody(int x, int y, Color fill, Color line) {
 
 } // namespace
 
-void load() {
-    // The card back: cream border, indigo field with a diagonal weave and a
-    // small gold diamond in the middle.
-    Image img = GenImageColor(kCardW, kCardH, Color{0, 0, 0, 0});
-    for (int y = 0; y < kCardH; ++y) {
-        for (int x = 0; x < kCardW; ++x) {
-            const bool corner = (x == 0 || x == kCardW - 1) && (y == 0 || y == kCardH - 1);
-            if (corner) continue;
-            Color c;
-            if (x == 0 || y == 0 || x == kCardW - 1 || y == kCardH - 1) c = pal::ink;
-            else if (x == 1 || y == 1 || x == kCardW - 2 || y == kCardH - 2) c = pal::cardFace;
-            else c = ((x + y) % 3 == 0 || (x - y + 30) % 3 == 0) ? pal::back2 : pal::back1;
-            ImageDrawPixel(&img, x, y, c);
-        }
+namespace {
+
+// Card back styles (fc::CardBack order): two field colours, a pattern and the
+// colour of the small mark in the middle.
+struct BackStyle {
+    Color a, b, mark;
+    int pattern;  // 0 weave, 1 stripes, 2 diagonal, 3 checks, 4 grid, 5 stars, 6 columns
+};
+const BackStyle kBackStyles[] = {
+    {pal::back1, pal::back2, pal::gold, 0},                                       // Classic
+    {Color{140, 42, 46, 255}, Color{184, 68, 63, 255}, pal::goldLight, 0},       // Wax
+    {Color{107, 74, 43, 255}, Color{142, 106, 62, 255}, pal::cardFace, 1},       // Shelf
+    {Color{31, 111, 120, 255}, Color{47, 163, 166, 255}, pal::white, 2},         // Swift
+    {Color{91, 44, 131, 255}, Color{242, 193, 78, 255}, pal::white, 3},          // Jester
+    {Color{43, 92, 58, 255}, Color{62, 132, 86, 255}, pal::goldLight, 4},        // Ledger
+    {Color{26, 30, 58, 255}, Color{46, 53, 99, 255}, pal::goldLight, 5},         // Midnight
+    {Color{166, 124, 26, 255}, Color{224, 181, 74, 255}, pal::ink, 0},           // Gold Leaf
+    {Color{122, 92, 62, 255}, Color{201, 166, 107, 255}, pal::cardFace, 6},      // Hourglass
+};
+constexpr int kBackStyleCount = static_cast<int>(sizeof kBackStyles / sizeof kBackStyles[0]);
+Texture2D g_backs[kBackStyleCount]{};
+int g_backStyle = 0;
+
+bool patternOn(int pattern, int x, int y) {
+    switch (pattern) {
+    case 1: return y % 3 == 0;
+    case 2: return (x + y) % 4 < 2;
+    case 3: return ((x / 2) + (y / 2)) % 2 == 0;
+    case 4: return x % 3 == 1 || y % 3 == 1;
+    case 5: return (x * 7 + y * 3) % 11 == 0;
+    case 6: return x % 2 == 0;
+    default: return (x + y) % 3 == 0 || (x - y + 30) % 3 == 0;
     }
-    const int cx = kCardW / 2, cy = kCardH / 2;
-    ImageDrawPixel(&img, cx, cy - 1, pal::gold);
-    ImageDrawPixel(&img, cx - 1, cy, pal::gold);
-    ImageDrawPixel(&img, cx, cy, pal::goldLight);
-    ImageDrawPixel(&img, cx + 1, cy, pal::gold);
-    ImageDrawPixel(&img, cx, cy + 1, pal::gold);
-    g_back = LoadTextureFromImage(img);
-    SetTextureFilter(g_back, TEXTURE_FILTER_POINT);
-    UnloadImage(img);
+}
+
+} // namespace
+
+void load() {
+    // Each card back: ink outline, cream border, a patterned field and a
+    // small diamond in the middle.
+    for (int i = 0; i < kBackStyleCount; ++i) {
+        const BackStyle& st = kBackStyles[i];
+        Image img = GenImageColor(kCardW, kCardH, Color{0, 0, 0, 0});
+        for (int y = 0; y < kCardH; ++y) {
+            for (int x = 0; x < kCardW; ++x) {
+                const bool corner = (x == 0 || x == kCardW - 1) && (y == 0 || y == kCardH - 1);
+                if (corner) continue;
+                Color c;
+                if (x == 0 || y == 0 || x == kCardW - 1 || y == kCardH - 1) c = pal::ink;
+                else if (x == 1 || y == 1 || x == kCardW - 2 || y == kCardH - 2) c = pal::cardFace;
+                else c = patternOn(st.pattern, x, y) ? st.b : st.a;
+                ImageDrawPixel(&img, x, y, c);
+            }
+        }
+        const int cx = kCardW / 2, cy = kCardH / 2;
+        ImageDrawPixel(&img, cx, cy - 1, st.mark);
+        ImageDrawPixel(&img, cx - 1, cy, st.mark);
+        ImageDrawPixel(&img, cx, cy, i == 0 ? pal::goldLight : st.mark);
+        ImageDrawPixel(&img, cx + 1, cy, st.mark);
+        ImageDrawPixel(&img, cx, cy + 1, st.mark);
+        g_backs[i] = LoadTextureFromImage(img);
+        SetTextureFilter(g_backs[i], TEXTURE_FILTER_POINT);
+        UnloadImage(img);
+    }
 }
 
 void unload() {
-    if (g_back.id) UnloadTexture(g_back);
-    g_back = Texture2D{};
+    for (Texture2D& t : g_backs) {
+        if (t.id) UnloadTexture(t);
+        t = Texture2D{};
+    }
+}
+
+void setCardBack(int style) { g_backStyle = style >= 0 && style < kBackStyleCount ? style : 0; }
+
+void cardBackStyle(int x, int y, int style, float alpha) {
+    if (style < 0 || style >= kBackStyleCount) style = 0;
+    DrawTexture(g_backs[style], x, y, pal::alpha(WHITE, alpha));
 }
 
 void rect(int x, int y, int w, int h, Color c) {
@@ -127,7 +175,7 @@ void cardFace(int x, int y, int card, float alpha) {
 }
 
 void cardBack(int x, int y, float alpha) {
-    DrawTexture(g_back, x, y, pal::alpha(WHITE, alpha));
+    DrawTexture(g_backs[g_backStyle], x, y, pal::alpha(WHITE, alpha));
 }
 
 void cardGhost(int x, int y, int card) {
@@ -150,7 +198,7 @@ void cardNarrow(int x, int y, int w, bool faceUp) {
         rect(left, y, w, kCardH, pal::ink);
         return;
     }
-    const Color fill = faceUp ? pal::cardFace : pal::back1;
+    const Color fill = faceUp ? pal::cardFace : kBackStyles[g_backStyle].a;
     rect(left + 1, y, w - 2, 1, pal::ink);
     rect(left + 1, y + kCardH - 1, w - 2, 1, pal::ink);
     rect(left, y + 1, 1, kCardH - 2, pal::ink);
@@ -159,7 +207,7 @@ void cardNarrow(int x, int y, int w, bool faceUp) {
     if (!faceUp && w >= 5) {
         rect(left + 1, y + 1, w - 2, 1, pal::cardFace);
         rect(left + 1, y + kCardH - 2, w - 2, 1, pal::cardFace);
-        for (int yy = y + 3; yy < y + kCardH - 3; yy += 3) rect(left + 2, yy, w - 4, 1, pal::back2);
+        for (int yy = y + 3; yy < y + kCardH - 3; yy += 3) rect(left + 2, yy, w - 4, 1, kBackStyles[g_backStyle].b);
     }
     if (faceUp) rect(left + 1, y + kCardH - 2, w - 2, 1, pal::cardShade);
 }

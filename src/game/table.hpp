@@ -20,6 +20,7 @@ public:
     void settle();         // finish a deal in progress at once (before saving or leaving)
     void frame(float dt);  // update, then draw
     void refresh();        // levels changed: recompute odds and expectations
+    void celebrateSeal(int seals);  // a deck was just sealed: fresh table and a ceremony
     bool dealing() const { return dealer_.busy(); }
 
     // Hooks for test scripts.

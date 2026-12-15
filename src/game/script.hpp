@@ -13,15 +13,21 @@
 //   deal              start a deal
 //   finish            finish the current deal at once
 //   perfect           make the next deal perfect
-//   stat NAME N       set a record: deals, best, run, suits, time
+//   stat NAME N       set a record: deals, best, run, suits, time, perfects
+//   seals N           set the unspent Seals
+//   talent NAME N     set a talent: old-habits, big-tips, bulk-discount, warm-hands
+//   rule NAME         pick the House Rule for the next sealed deck:
+//                     none, court-holiday, tight-budget, low-ceiling, hands-on, slow-hands
 //   setting NAME N    music, sfx, shake, motion (reduced motion)
 //   go play|new|title open the game, start a new one or go to the title
-//   menu NAME         open pause, settings, help, confirm or win
+//   menu NAME         open pause, settings, help, confirm, win, seal, workshop or collection
 //   log TEXT          print a line
 //   expect WHAT ...   check the game state; a failed check makes the run
 //                     exit with code 2. WHAT is one of:
-//                       screen title|table    overlay none|pause|settings|help|confirm|win
+//                       screen title|table    overlay none|pause|settings|help|confirm|win|
+//                                             seal|workshop|collection
 //                       level NAME N          deals N    points-at-least N    auto on|off
+//                       seals N    decks N    talent NAME N    rule NAME    back N
 //   quit              end the run
 #pragma once
 #include <sstream>

@@ -295,6 +295,160 @@ static void testFormatting() {
     CHECK(!durationText(1e300).empty());
 }
 
+static Arrangement perfectArrangement() {
+    Arrangement at;
+    for (int c = 0; c < kCards; ++c) at[c] = static_cast<int8_t>(c);
+    return at;
+}
+
+static void testSealing() {
+    // Not sealable before a perfect deck; nothing changes.
+    GameState s;
+    s.points = 500;
+    CHECK(!canSeal(s) && sealsForDeck(s) == 0 && sealDeck(s, kNoRule) == 0 && s.points == 500);
+
+    // Seal formula: 10, +1 per 5 extra perfect decks, capped at +10.
+    const int64_t perfects[] = {1, 5, 6, 11, 50, 51, 500};
+    const int expected[] = {10, 10, 11, 12, 19, 20, 20};
+    for (int i = 0; i < 7; ++i) {
+        GameState g;
+        g.stats.perfectDecks = perfects[i];
+        CHECK(sealsForDeck(g) == expected[i]);
+    }
+
+    // What resets and what stays.
+    s.points = 1e6;
+    for (int u = 0; u < kUpgradeCount; ++u) s.lv[u] = std::min(maxLevel(u), 5);
+    s.autoDeal = true;
+    s.stats.deals = 4000;
+    s.stats.perfectDecks = 1;
+    s.stats.earned = 9e6;
+    s.stats.playSeconds = 6000;
+    s.firstPerfectDeal = 3990;
+    s.firstPerfectTime = 5900;
+    s.history = {10, 52};
+    s.hints = 0x15;
+    s.meta.rule = kTightBudget;  // ignored: House Rules aren't open yet
+    CHECK(sealDeck(s, kCourtHoliday) == 10);
+    CHECK(s.points == 0 && s.lv == Levels{} && !s.autoDeal);
+    CHECK(s.stats.deals == 0 && s.stats.perfectDecks == 0 && s.firstPerfectDeal == 0 && s.history.empty());
+    CHECK(s.hints == 0x15);
+    CHECK(s.meta.seals == 10 && s.meta.decks.size() == 1 && s.meta.rule == kNoRule);
+    CHECK(s.meta.decks[0].deals == 4000 && s.meta.decks[0].firstPerfectSeconds == 5900 && s.meta.decks[0].seals == 10);
+    CHECK(s.meta.deals == 4000 && s.meta.perfects == 1 && s.meta.earned == 9e6 && s.meta.playSeconds == 6000);
+    CHECK((s.meta.backs >> kBackWax & 1u) && !(s.meta.backs >> kBackSwift & 1u));
+    // Tight Budget was active without House Rules being open (an edited
+    // save): no reward.
+    CHECK(!(s.meta.rulesDone >> kTightBudget & 1u));
+
+    // A quick deck unlocks the Swift back.
+    s.stats.perfectDecks = 1;
+    s.firstPerfectTime = 600;
+    sealDeck(s, kNoRule);
+    CHECK(s.meta.backs >> kBackSwift & 1u);
+}
+
+static void testTalentsAndRules() {
+    GameState s;
+    s.meta.seals = 1000;
+    // Big Tips scales every card.
+    CHECK(scoreDeal(perfectArrangement()).total == 15380);
+    CHECK(buyTalent(s, kBigTips) && pointMultiplier(s) == 1.5);
+    CHECK(scoreDeal(perfectArrangement(), pointMultiplier(s)).total == 15380 * 1.5);
+    CHECK(s.meta.seals == 1000 - 6);
+
+    // Bulk Discount lowers prices; Tight Budget triples them.
+    CHECK(priceOf(s, kSpeed) == 20);
+    for (int i = 0; i < 3; ++i) buyTalent(s, kBulkDiscount);
+    CHECK(std::fabs(priceFactor(s) - 0.7) < 1e-12 && priceOf(s, kSpeed) == 14);
+    s.meta.rule = kTightBudget;
+    CHECK(std::fabs(priceFactor(s) - 2.1) < 1e-12 && priceOf(s, kSpeed) == 42);
+    s.meta.rule = kNoRule;
+
+    // Start-of-deck talents apply at once, and to every new deck.
+    CHECK(buyTalent(s, kOldHabits) && s.lv[kAuto] == 1 && s.autoDeal);
+    CHECK(!buyTalent(s, kOldHabits));  // one level only
+    CHECK(buyTalent(s, kWarmHands) && buyTalent(s, kWarmHands) && s.lv[kSpeed] == 6);
+    s.stats.perfectDecks = 1;
+    sealDeck(s, kNoRule);
+    CHECK(s.lv[kAuto] == 1 && s.autoDeal && s.lv[kSpeed] == 6);
+
+    // Seals run out.
+    GameState poor;
+    poor.meta.seals = 5;
+    CHECK(!canBuyTalent(poor, kBigTips) && canBuyTalent(poor, kBulkDiscount));
+
+    // House Rules open after three sealed decks.
+    GameState r;
+    for (int i = 0; i < kRulesUnlockAt; ++i) {
+        CHECK(!rulesUnlocked(r));
+        r.stats.perfectDecks = 1;
+        sealDeck(r, kCourtHoliday);
+        CHECK(r.meta.rule == (i + 1 >= kRulesUnlockAt ? kCourtHoliday : kNoRule));
+    }
+    CHECK(rulesUnlocked(r));
+    r.points = 1e12;
+    CHECK(levelCap(r, kJacks) == 0 && isMaxed(r, kJacks) && !purchase(r, kJacks) && blockedByRule(r, kJacks));
+    CHECK(levelCap(r, kHearts) == maxLevel(kHearts) && purchase(r, kHearts));
+    // The reward is paid once.
+    CHECK(ruleRewardDue(r) == 15);
+    r.stats.perfectDecks = 1;
+    const int64_t before = r.meta.seals;
+    CHECK(sealDeck(r, kCourtHoliday) == 25 && r.meta.seals == before + 25);
+    CHECK((r.meta.rulesDone >> kCourtHoliday & 1u) && (r.meta.backs >> kBackJester & 1u));
+    CHECK(ruleRewardDue(r) == 0);
+
+    // Each rule caps the right upgrade.
+    GameState q;
+    q.meta.rule = kLowCeiling;
+    CHECK(levelCap(q, kSpades) == kLowCeilingLevel && levelCap(q, kAces) == maxLevel(kAces));
+    q.meta.rule = kHandsOn;
+    q.meta.talents[kOldHabits] = 1;
+    applyStartingTalents(q);
+    CHECK(levelCap(q, kAuto) == 0 && q.lv[kAuto] == 0 && !q.autoDeal);
+    q.meta.rule = kSlowHands;
+    q.meta.talents[kWarmHands] = 3;
+    applyStartingTalents(q);
+    CHECK(levelCap(q, kSpeed) == 0 && q.lv[kSpeed] == 0);
+}
+
+static void testMetaSave() {
+    GameState s;
+    s.meta.seals = 37;
+    s.meta.talents = {1, 4, 2, 3};
+    s.meta.rule = kLowCeiling;
+    s.meta.rulesDone = 1u << kCourtHoliday;
+    s.meta.backs = 1u | 1u << kBackWax | 1u << kBackJester;
+    s.meta.back = kBackJester;
+    s.meta.deals = 12345;
+    s.meta.perfects = 77;
+    s.meta.earned = 4.5e9;
+    s.meta.playSeconds = 36000.5;
+    s.meta.decks = {{kNoRule, 6000.5, 8000, 4000, 30, 15}, {kCourtHoliday, 1500, 1900, 900, 1, 25}};
+    s.lv[kHearts] = 20;  // above the Low Ceiling cap: clamped on load
+    GameState t;
+    CHECK(deserializeGame(serializeGame(s), t));
+    const Meta& m = t.meta;
+    CHECK(m.seals == 37 && m.talents == s.meta.talents && m.rule == kLowCeiling);
+    CHECK(m.rulesDone == s.meta.rulesDone && m.backs == s.meta.backs && m.back == kBackJester);
+    CHECK(m.deals == 12345 && m.perfects == 77 && m.earned == 4.5e9 && m.playSeconds == 36000.5);
+    CHECK(m.decks.size() == 2 && m.decks[0].firstPerfectSeconds == 6000.5 && m.decks[1].rule == kCourtHoliday &&
+          m.decks[1].seals == 25 && m.decks[0].perfects == 30);
+    CHECK(t.lv[kHearts] == kLowCeilingLevel);
+
+    // A save from before the endgame loads with an empty meta state.
+    GameState old;
+    CHECK(deserializeGame("game=52cards\nversion=1\npoints=42\nlevel.hearts=3\n", old));
+    CHECK(old.points == 42 && old.lv[kHearts] == 3 && old.meta.seals == 0 && old.meta.decks.empty() &&
+          old.meta.rule == kNoRule && old.meta.backs == 1);
+
+    // Corrupt values are clamped.
+    GameState bad;
+    CHECK(deserializeGame("game=52cards\nmeta.seals=-5\nmeta.talent.bigTips=99\nmeta.rule=42\nmeta.back=3\n", bad));
+    CHECK(bad.meta.seals == 0 && bad.meta.talents[kBigTips] == talentMax(kBigTips) && bad.meta.rule == kRuleCount - 1 &&
+          bad.meta.back == kBackClassic);
+}
+
 int main() {
     std::printf("52 Cards core tests\n");
     testNames();
@@ -307,6 +461,9 @@ int main() {
     testScoring();
     testEconomy();
     testSaveRoundTrip();
+    testSealing();
+    testTalentsAndRules();
+    testMetaSave();
     testFormatting();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

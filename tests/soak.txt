@@ -264,6 +264,9 @@ wait 400
 key ESCAPE
 wait 5
 expect overlay pause
+# The deck was perfected above, so "Seal deck" sits under Resume.
+key DOWN
+wait 2
 key DOWN
 wait 2
 key ENTER
@@ -272,6 +275,8 @@ expect overlay help
 key ESCAPE
 wait 5
 expect overlay pause
+key DOWN
+wait 2
 key DOWN
 wait 2
 key DOWN

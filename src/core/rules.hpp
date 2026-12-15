@@ -144,7 +144,8 @@ struct DealResult {
     double total = 0;
     bool perfect = false;
 };
-DealResult scoreDeal(const Arrangement& at);
+// `multiplier` scales every card's points and bonus (the Big Tips talent).
+DealResult scoreDeal(const Arrangement& at, double multiplier = 1.0);
 
 // Exact probability that the next deal is perfect (all 52 in place).
 double perfectProbability(const Levels& lv);
@@ -164,6 +165,71 @@ struct Stats {
     double playSeconds = 0;
 };
 
+// ---------------------------------------------------------------- endgame
+// After a perfect deck the player may seal the deck: the run resets and pays
+// Seals, which buy permanent talents. House Rules are optional restrictions
+// for one deck. See docs/ENDGAME.md.
+
+enum Talent : int {
+    kOldHabits,     // start every deck with Auto-Deal
+    kBigTips,       // points x1.5 ... x5
+    kBulkDiscount,  // upgrade prices -10% ... -60%
+    kWarmHands,     // start with Quick Hands at level 3, 6, 9
+    kTalentCount
+};
+using Talents = std::array<int, kTalentCount>;
+
+const char* talentName(int t);
+int talentMax(int t);
+int talentCost(int t, int level);  // Seals to go from `level` to `level + 1`
+double pointMultiplier(const Talents& t);
+
+enum Rule : int {
+    kNoRule,
+    kCourtHoliday,  // no court-card upgrades
+    kTightBudget,   // upgrade prices x3
+    kLowCeiling,    // suits stop at level 16
+    kHandsOn,       // no Auto-Deal
+    kSlowHands,     // no Quick Hands
+    kRuleCount
+};
+const char* ruleName(int r);
+const char* ruleText(int r);   // one line: what the rule forbids
+int ruleReward(int r);         // one-time Seals for sealing a deck dealt under it
+constexpr int kRulesUnlockAt = 3;      // sealed decks before House Rules open
+constexpr int kLowCeilingLevel = 16;
+
+// Card backs: cosmetic, unlocked by milestones.
+enum CardBack : int {
+    kBackClassic, kBackWax, kBackShelf, kBackSwift,
+    kBackJester, kBackLedger, kBackMidnight, kBackGoldLeaf, kBackHourglass,
+    kBackCount
+};
+const char* backName(int b);
+const char* backHint(int b);  // how to unlock it
+
+struct DeckRecord {
+    int rule = kNoRule;
+    double firstPerfectSeconds = 0;  // play time when its first perfect deck came
+    double seconds = 0;              // play time when it was sealed
+    int64_t deals = 0;
+    int64_t perfects = 0;
+    int seals = 0;                   // Seals it paid, rule reward included
+};
+
+struct Meta {
+    int64_t seals = 0;               // unspent
+    Talents talents{};
+    std::vector<DeckRecord> decks;   // sealed decks, oldest first
+    int rule = kNoRule;              // House Rule of the current deck
+    uint32_t rulesDone = 0;          // bit r: rule r completed (reward paid)
+    uint32_t backs = 1;              // bit b: card back b unlocked
+    int back = kBackClassic;         // chosen card back
+    // Totals over sealed decks (add the current deck's Stats for lifetime).
+    int64_t deals = 0, perfects = 0;
+    double earned = 0, playSeconds = 0;
+};
+
 struct GameState {
     double points = 0;
     Levels lv{};
@@ -173,11 +239,34 @@ struct GameState {
     double firstPerfectTime = 0;  // play time when it happened
     std::vector<uint8_t> history; // exact counts of recent deals, oldest first
     uint32_t hints = 0;           // tutorial hints already shown (bit flags)
+    Meta meta;                    // kept when a deck is sealed
 };
+
+// Prices and caps for this game: talents and the House Rule applied.
+double priceOf(const GameState& s, int u);           // price of the next level
+double priceFactor(const GameState& s);              // multiplier on base prices
+int levelCap(const GameState& s, int u);             // maxLevel, lowered by a House Rule
+bool blockedByRule(const GameState& s, int u);       // the rule caps it below its max
+inline double pointMultiplier(const GameState& s) { return pointMultiplier(s.meta.talents); }
 
 bool isMaxed(const GameState& s, int u);
 bool canAfford(const GameState& s, int u);
 bool purchase(GameState& s, int u);
+
+bool canSeal(const GameState& s);        // at least one perfect deck this deck
+int sealBonus(const GameState& s);       // 0..10 from extra perfect decks
+int sealsForDeck(const GameState& s);    // 10 + bonus (0 if it can't be sealed)
+int ruleRewardDue(const GameState& s);   // one-time House Rule reward, else 0
+bool rulesUnlocked(const GameState& s);
+// Seals the deck: pays Seals, records it, unlocks card backs, resets the run
+// and starts the next deck under `nextRule`. Returns the Seals paid (0 if
+// the deck could not be sealed, in which case nothing changes).
+int sealDeck(GameState& s, int nextRule);
+// Gives the start-of-deck talents (Auto-Deal, Quick Hands levels) to the
+// current deck if it has less. Called when a deck starts and after buying.
+void applyStartingTalents(GameState& s);
+bool canBuyTalent(const GameState& s, int t);
+bool buyTalent(GameState& s, int t);
 
 void creditCard(GameState& s, const CardResult& r);          // pay one revealed card
 void recordDealStats(GameState& s, const DealResult& r);     // stats once a deal ends

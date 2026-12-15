@@ -12,7 +12,7 @@ with the rules in an engine-free core library.
 
 | Area | State | Biggest open item |
 |---|---|---|
-| Core loop | Done: shuffle → reveal → earn → upgrade, auto-deal, records | No long-term loop after the first perfect deck (§3.7) |
+| Core loop | Done: shuffle → reveal → earn → upgrade, auto-deal, records; sealing decks, Workshop talents, House Rules, Collection | No Daily Deck or achievements yet (§3.7) |
 | Shuffle model | Exact, provably valid, swappable, with an exact odds formula | – |
 | Balance | Simulated: first perfect deck at a median of 1 h 41 min | Mid-game waits reach 4–5 minutes (§3.6) |
 | Visuals | Pixel art at integer scale, custom font, motion and feedback | Card art is minimal (11×17 px) |
@@ -20,7 +20,7 @@ with the rules in an engine-free core library.
 | UX | Tooltips with before → after numbers, hints, keyboard and gamepad | No key remapping, no UI scale option |
 | Accessibility | Symbols as well as colours, reduced motion, shake toggle | No colour-blind palette, no localisation |
 | Platforms | Linux and Windows builds made; core runs anywhere | Windows exe not run yet; macOS untested (§6) |
-| Quality | 327 unit checks, 2 scripted game tests, sanitizer-clean | – |
+| Quality | 383 unit checks, 3 scripted game tests, sanitizer-clean | – |
 
 ## 2. Technology
 
@@ -223,14 +223,12 @@ a one-off "+1 sort chance" item) or offline progress (§3.7).
 
 ### 3.7 What is missing as a game
 
-- **There is no long-term loop after the first perfect deck.** "Keep
-  shuffling" continues the same game: perfect decks keep counting and
-  paying, but nothing new opens. This is the biggest design gap for an
-  incremental game. A full, simulation-backed proposal is in
-  [docs/ENDGAME.md](docs/ENDGAME.md): seal a perfected deck for Seals, spend
-  them on Workshop talents that make each run faster (100 → 10 minutes over
-  ~14 runs, about 11 hours), take on House Rules challenges, and keep sealed
-  decks in a Collection.
+- **The long-term loop** is built: see [docs/ENDGAME.md](docs/ENDGAME.md).
+  A perfected deck can be sealed for Seals, which buy Workshop talents that
+  make each new deck faster (100 → 10 minutes over ~14 decks, about
+  11 hours). After three sealed decks, House Rules add optional challenges,
+  and the Collection keeps every sealed deck and the card backs earned.
+  Still missing from that plan: table colours and a Daily Deck.
 - **No offline progress.** Many incremental players expect income while the
   game is closed. The game deliberately keeps the shuffle as the spectacle,
   but an "auto-deal while away" summary on return would be cheap to add.
@@ -411,8 +409,8 @@ Earlier fixes from the first round of play-testing:
 
 1. Run the Windows build on real Windows (and on a Steam Deck through
    Proton).
-2. Build the endgame loop proposed in [docs/ENDGAME.md](docs/ENDGAME.md),
-   then achievements.
+2. Achievements, then the rest of [docs/ENDGAME.md](docs/ENDGAME.md):
+   a Daily Deck and the simulator's `--talents` / `--rule` options.
 3. macOS: the HighDPI flag, testing, signing and notarisation.
 4. Shorten the late-game waits (§3.6), and add a summary of what happened
    while away.

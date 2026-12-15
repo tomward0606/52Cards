@@ -1,7 +1,8 @@
 # 52 Cards: endgame design
 
-Status: **proposal**, not built yet. All timings come from the balance
-simulator (`52cards_sim`) running the game's real rules; §9 lists how.
+Status: **built** (version 1.1). §11 lists where the game differs from
+this proposal. All timings come from the balance simulator (`52cards_sim`)
+running the game's real rules; §9 lists how.
 
 ## 1. The problem
 
@@ -241,3 +242,43 @@ The estimate is 700–900 lines across core, game and tests.
    That makes late runs feel stronger but changes the odds arc.
 3. Offline progress: yes or no?
 4. Daily Deck in the first update, or later?
+
+## 11. As built
+
+The game follows §3–§7 with these differences:
+
+- **Cosmetics are card backs only.** The "Ledger" and "Hourglass" rewards
+  are card backs rather than table colours, for nine backs in all:
+  Classic; Wax (first sealed deck); Shelf (ten sealed decks); Swift (a
+  perfect deck within 15 minutes of a new deck); and one for each House
+  Rule. The back is picked in the Collection and draws on every face-down
+  card.
+- **No `Modifiers` struct.** `priceOf`, `levelCap` and
+  `pointMultiplier(GameState)` in `src/core/rules.cpp` read `Meta`
+  directly. `sealDeck(GameState&, nextRule)` does the reset and returns the
+  Seals paid.
+- **The House Rule is chosen when sealing**, in the confirm dialog
+  (left/right or click), and applies to the next deck. While a rule is
+  active, the blocked upgrades show **RULE** and their tooltips explain why.
+- **The ceremony** is a "DECK SEALED" banner with confetti and the suit
+  chime, after which the Workshop opens.
+- **Not built yet:** table colours, the Daily Deck (§8), and the
+  simulator's `--talents` / `--rule` options. The tables in §5 and §7
+  still come from the `--set` approximations in §9.
+
+![The Workshop after the first sealed deck](screenshots/workshop.png)
+
+![Choosing a House Rule while sealing](screenshots/seal-house-rule.png)
+
+**Where it lives:**
+
+| Part | Files |
+|---|---|
+| Rules: Seals, talents, House Rules, prices, caps | `src/core/rules.hpp`, `src/core/rules.cpp` |
+| Save (version 2, `meta.*` keys; version 1 saves load as "no decks sealed") | `src/core/save.cpp` |
+| Win screen, seal dialog, Workshop, Collection, pause entries | `src/game/menus.cpp` |
+| Seal meter, RULE labels, hints, the ceremony | `src/game/table.cpp` |
+| Card backs | `src/game/art.cpp` |
+| Unit tests (sealing, talents, rules, save round-trips) | `tests/test_core.cpp` |
+| Scripted test through the real menus | `tests/endgame.txt` (`ctest -R game_endgame`) |
+

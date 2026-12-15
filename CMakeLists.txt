@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(FiftyTwoCards VERSION 1.0.0 LANGUAGES C CXX)
+project(FiftyTwoCards VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -117,6 +117,13 @@ if(FC_BUILD_GAME)
         -DEXE=$<TARGET_FILE:52cards>
         -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.txt
         -DDATA=${CMAKE_CURRENT_BINARY_DIR}/smoke-data
+        -DXVFB=${FC_SMOKE_XVFB}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_smoke.cmake)
+      # The endgame: sealing decks, the Workshop, House Rules, the Collection.
+      add_test(NAME game_endgame COMMAND ${CMAKE_COMMAND}
+        -DEXE=$<TARGET_FILE:52cards>
+        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/tests/endgame.txt
+        -DDATA=${CMAKE_CURRENT_BINARY_DIR}/endgame-data
         -DXVFB=${FC_SMOKE_XVFB}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_smoke.cmake)
       # A longer session: every screen, many window sizes, extreme numbers.

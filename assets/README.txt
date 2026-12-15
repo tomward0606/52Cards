@@ -35,6 +35,17 @@ CONTROLS
                Y switches Auto-Deal, Start opens the menu.
 
 
+AFTER THE FIRST PERFECT DECK
+
+  Keep shuffling, or seal the deck (on the win screen, or Esc > Seal deck).
+  Sealing starts a new deck from zero and pays Seals. Spend them in the
+  Workshop on talents that last forever: more points, cheaper upgrades,
+  Auto-Deal and faster hands from the start. After three sealed decks you
+  can pick a House Rule for the next deck: a handicap that pays extra Seals
+  and a new card back the first time you seal a deck under it. Your sealed
+  decks and card backs are in the Collection (Esc menu or title screen).
+
+
 YOUR SAVE
 
   The game saves by itself every 30 seconds, shortly after every purchase

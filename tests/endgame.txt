@@ -1,0 +1,126 @@
+# Endgame test: seal decks, buy talents, play a House Rule and pick a card
+# back, all through the real menus. Run it like the smoke test:
+#   52Cards --script tests/endgame.txt --data <empty dir> --seed 1 --no-audio
+# Coordinates are canvas pixels for a 640x360 canvas (a 1280x720 window).
+window 1280 720
+wait 5
+key ENTER
+wait 10
+expect screen table
+
+# --- The first perfect deck opens the win screen, which offers sealing.
+perfect
+key SPACE
+wait 1200
+expect overlay win
+click 320 259
+wait 5
+expect overlay seal
+# Seal deck (no House Rules yet: the short dialog).
+click 259 246
+wait 5
+expect decks 1
+expect seals 10
+expect deals 0
+expect overlay workshop
+
+# --- Workshop: Big Tips (6 Seals), then Old Habits (4 Seals).
+click 300 145
+wait 3
+expect talent big-tips 1
+expect seals 4
+# Big Tips level 2 costs 12: refused.
+click 300 145
+wait 3
+expect talent big-tips 1
+click 300 115
+wait 3
+expect talent old-habits 1
+expect seals 0
+expect level auto 1
+expect auto on
+click 320 273
+wait 5
+expect overlay none
+
+# --- Big Tips pays 1.5x: a perfect deck is worth 23,070.
+auto off
+points 0
+perfect
+key SPACE
+wait 1200
+expect points-at-least 23070
+expect overlay win
+key ENTER
+wait 5
+expect overlay none
+
+# --- Two more sealed decks open the House Rules.
+menu seal
+wait 5
+click 259 246
+wait 5
+expect decks 2
+expect seals 10
+key ESCAPE
+wait 5
+expect overlay none
+stat perfects 1
+menu seal
+wait 5
+# The rule picker is shown now: one click moves to Court Holiday.
+click 300 179
+wait 3
+click 259 268
+wait 5
+expect decks 3
+expect seals 20
+expect rule court-holiday
+key ESCAPE
+wait 5
+
+# --- Court Holiday: no court upgrades, suits as usual.
+points 1000000000
+key 5
+wait 3
+expect level jacks 0
+key 1
+wait 3
+expect level hearts 1
+
+# --- Sealing under the rule pays its reward: 10 + 1 bonus + 15.
+stat perfects 6
+menu seal
+wait 5
+click 259 268
+wait 5
+expect decks 4
+expect seals 46
+expect rule none
+key ESCAPE
+wait 5
+
+# --- The Collection: use the Jester card back the rule unlocked.
+menu collection
+wait 5
+expect overlay collection
+click 320 188
+wait 3
+expect back 4
+key ESCAPE
+wait 5
+expect overlay none
+
+# --- Everything survives a trip through the title screen (and the save).
+go title
+wait 10
+expect screen title
+key ENTER
+wait 10
+expect screen table
+expect decks 4
+expect seals 46
+expect talent big-tips 1
+expect talent old-habits 1
+expect back 4
+quit

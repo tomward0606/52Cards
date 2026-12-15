@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for sanitizer builds (used by run_smoke.cmake).
+# Some Mesa software GL drivers keep small allocations made while drawing
+# until the process exits. They show as "<unknown module>" frames under
+# raylib's batch flush, so match on that raylib frame.
+leak:rlDrawRenderBatch

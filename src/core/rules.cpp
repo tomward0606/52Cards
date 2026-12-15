@@ -174,7 +174,7 @@ bool isValidArrangement(const Arrangement& at) {
     return true;
 }
 
-DealResult scoreDeal(const Arrangement& at) {
+DealResult scoreDeal(const Arrangement& at, double multiplier) {
     const Balance& b = balance();
     DealResult r;
     r.at = at;
@@ -210,6 +210,8 @@ DealResult scoreDeal(const Arrangement& at) {
             r.suitComplete[suitOf(p)] = true;
             ++r.suitsCompleted;
         }
+        cr.points *= multiplier;
+        cr.bonus *= multiplier;
         r.total += cr.points + cr.bonus;
     }
     r.perfect = r.exact == kCards;
@@ -257,13 +259,13 @@ double perfectProbability(const Levels& lv) {
 
 double uniformPerfectProbability() { return 1.0 / factorial(kCards); }
 
-bool isMaxed(const GameState& s, int u) { return s.lv[u] >= maxLevel(u); }
+bool isMaxed(const GameState& s, int u) { return s.lv[u] >= levelCap(s, u); }
 
-bool canAfford(const GameState& s, int u) { return !isMaxed(s, u) && s.points >= upgradeCost(u, s.lv[u]); }
+bool canAfford(const GameState& s, int u) { return !isMaxed(s, u) && s.points >= priceOf(s, u); }
 
 bool purchase(GameState& s, int u) {
     if (!canAfford(s, u)) return false;
-    s.points -= upgradeCost(u, s.lv[u]);
+    s.points -= priceOf(s, u);
     ++s.lv[u];
     if (u == kAuto) s.autoDeal = true;
     return true;
@@ -296,6 +298,170 @@ void recordDealStats(GameState& s, const DealResult& r) {
 void applyDeal(GameState& s, const DealResult& r) {
     for (const CardResult& c : r.cards) creditCard(s, c);
     recordDealStats(s, r);
+}
+
+// ---------------------------------------------------------------- endgame
+
+namespace {
+
+struct TalentInfo {
+    const char* name;
+    int max;
+    int costs[6];
+};
+const TalentInfo kTalents[kTalentCount] = {
+    {"Old Habits", 1, {4}},
+    {"Big Tips", 6, {6, 12, 18, 25, 32, 40}},
+    {"Bulk Discount", 6, {5, 8, 12, 16, 20, 25}},
+    {"Warm Hands", 3, {5, 8, 12}},
+};
+const double kTipsMultiplier[7] = {1, 1.5, 2, 2.5, 3, 4, 5};
+constexpr int kWarmHandsStep = 3;  // Quick Hands levels per Warm Hands level
+
+struct RuleInfo {
+    const char* name;
+    const char* text;
+    int reward;
+    int back;  // card back it unlocks
+};
+const RuleInfo kRules[kRuleCount] = {
+    {"None", "No restrictions.", 0, -1},
+    {"Court Holiday", "No court-card upgrades.", 15, kBackJester},
+    {"Tight Budget", "Upgrades cost three times as much.", 15, kBackLedger},
+    {"Low Ceiling", "Suit upgrades stop at level 16.", 20, kBackMidnight},
+    {"Hands On", "No Auto-Deal: every deal is yours.", 10, kBackGoldLeaf},
+    {"Slow Hands", "No Quick Hands: every card at full length.", 15, kBackHourglass},
+};
+
+struct BackInfo {
+    const char* name;
+    const char* hint;
+};
+const BackInfo kBacks[kBackCount] = {
+    {"Classic", "The deck you started with."},
+    {"Wax", "Seal your first deck."},
+    {"Shelf", "Seal ten decks."},
+    {"Swift", "Deal a perfect deck within 15 minutes of a new deck."},
+    {"Jester", "Complete the Court Holiday House Rule."},
+    {"Ledger", "Complete the Tight Budget House Rule."},
+    {"Midnight", "Complete the Low Ceiling House Rule."},
+    {"Gold Leaf", "Complete the Hands On House Rule."},
+    {"Hourglass", "Complete the Slow Hands House Rule."},
+};
+
+} // namespace
+
+const char* talentName(int t) { return kTalents[t].name; }
+int talentMax(int t) { return kTalents[t].max; }
+int talentCost(int t, int level) { return level >= 0 && level < kTalents[t].max ? kTalents[t].costs[level] : 0; }
+double pointMultiplier(const Talents& t) { return kTipsMultiplier[std::clamp(t[kBigTips], 0, 6)]; }
+
+const char* ruleName(int r) { return kRules[r].name; }
+const char* ruleText(int r) { return kRules[r].text; }
+int ruleReward(int r) { return kRules[r].reward; }
+const char* backName(int b) { return kBacks[b].name; }
+const char* backHint(int b) { return kBacks[b].hint; }
+
+double priceFactor(const GameState& s) {
+    const double discount = 1.0 - 0.1 * std::clamp(s.meta.talents[kBulkDiscount], 0, 6);
+    return discount * (s.meta.rule == kTightBudget ? 3.0 : 1.0);
+}
+
+double priceOf(const GameState& s, int u) {
+    const double base = upgradeCost(u, s.lv[u]);
+    const double f = priceFactor(s);
+    return f == 1.0 ? base : tidy(base * f);
+}
+
+int levelCap(const GameState& s, int u) {
+    const int mx = maxLevel(u);
+    switch (s.meta.rule) {
+    case kCourtHoliday: return isRankUpgrade(u) ? 0 : mx;
+    case kLowCeiling: return isSuitUpgrade(u) ? std::min(mx, kLowCeilingLevel) : mx;
+    case kHandsOn: return u == kAuto ? 0 : mx;
+    case kSlowHands: return u == kSpeed ? 0 : mx;
+    default: return mx;
+    }
+}
+
+bool blockedByRule(const GameState& s, int u) { return levelCap(s, u) < maxLevel(u); }
+
+bool canSeal(const GameState& s) { return s.stats.perfectDecks >= 1; }
+
+int sealBonus(const GameState& s) {
+    if (!canSeal(s)) return 0;
+    return static_cast<int>(std::min<int64_t>(10, (s.stats.perfectDecks - 1) / 5));
+}
+
+int sealsForDeck(const GameState& s) { return canSeal(s) ? 10 + sealBonus(s) : 0; }
+
+int ruleRewardDue(const GameState& s) {
+    const int r = s.meta.rule;
+    // A rule can only be chosen once they are unlocked; anything else came
+    // from an edited save and earns nothing.
+    if (r <= kNoRule || r >= kRuleCount || (s.meta.rulesDone >> r & 1u) || !rulesUnlocked(s)) return 0;
+    return kRules[r].reward;
+}
+
+bool rulesUnlocked(const GameState& s) { return s.meta.decks.size() >= static_cast<size_t>(kRulesUnlockAt); }
+
+void applyStartingTalents(GameState& s) {
+    const Talents& t = s.meta.talents;
+    if (t[kOldHabits] > 0 && levelCap(s, kAuto) > 0 && s.lv[kAuto] == 0) {
+        s.lv[kAuto] = 1;
+        s.autoDeal = true;
+    }
+    const int warm = std::min(t[kWarmHands] * kWarmHandsStep, levelCap(s, kSpeed));
+    s.lv[kSpeed] = std::max(s.lv[kSpeed], warm);
+}
+
+int sealDeck(GameState& s, int nextRule) {
+    if (!canSeal(s)) return 0;
+    Meta& m = s.meta;
+    DeckRecord rec;
+    rec.rule = m.rule;
+    rec.firstPerfectSeconds = s.firstPerfectTime;
+    rec.seconds = s.stats.playSeconds;
+    rec.deals = s.stats.deals;
+    rec.perfects = s.stats.perfectDecks;
+    const int reward = ruleRewardDue(s);
+    rec.seals = sealsForDeck(s) + reward;
+    if (reward > 0) {
+        m.rulesDone |= 1u << m.rule;
+        m.backs |= 1u << kRules[m.rule].back;
+    }
+    m.seals += rec.seals;
+    m.decks.push_back(rec);
+    m.deals += s.stats.deals;
+    m.perfects += s.stats.perfectDecks;
+    m.earned += s.stats.earned;
+    m.playSeconds += s.stats.playSeconds;
+    m.backs |= 1u << kBackWax;
+    if (m.decks.size() >= 10) m.backs |= 1u << kBackShelf;
+    if (s.firstPerfectTime > 0 && s.firstPerfectTime < 15 * 60) m.backs |= 1u << kBackSwift;
+
+    // A fresh deck: everything but the meta state and tutorial hints.
+    GameState next;
+    next.hints = s.hints;
+    next.meta = m;
+    const bool allowed = nextRule > kNoRule && nextRule < kRuleCount && rulesUnlocked(next);
+    next.meta.rule = allowed ? nextRule : kNoRule;
+    applyStartingTalents(next);
+    s = next;
+    return rec.seals;
+}
+
+bool canBuyTalent(const GameState& s, int t) {
+    const int lv = s.meta.talents[t];
+    return lv < talentMax(t) && s.meta.seals >= talentCost(t, lv);
+}
+
+bool buyTalent(GameState& s, int t) {
+    if (!canBuyTalent(s, t)) return false;
+    s.meta.seals -= talentCost(t, s.meta.talents[t]);
+    ++s.meta.talents[t];
+    applyStartingTalents(s);
+    return true;
 }
 
 } // namespace fc
