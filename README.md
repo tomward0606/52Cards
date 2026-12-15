@@ -8,9 +8,11 @@ the points buy upgrades that bend the shuffle until the impossible (1 in
 
 You play at a table by a window on a rainy night. The cards flip down onto
 the table in four rows, one per suit, with Hearts at the back and Spades
-nearest you. A candle flickers, the tea steams, and Mochi the cat sleeps
-through all of it. The odds are written in the mist on the glass, and the
-upgrades and records are kept in a notebook beside you.
+nearest you. A candle flickers, the tea steams, and Mochi the cat naps by
+the window. Mochi sleeps through most deals, looks up for a new record and
+sits up for a perfect deck, and purrs if you stroke them. The odds are
+written in the mist on the glass, and the upgrades and records are kept in a
+notebook beside you.
 
 ![The table mid-game](docs/screenshots/mid-game.png)
 
@@ -235,9 +237,9 @@ example `--set suitCostGrowth=1.8`. The names are the fields of `Balance` in
 **Icon.** `tools/make_icon.py` (needs Pillow) redraws the 16×16 pixel icon
 into `assets/` as .ico, .icns and .png.
 
-**Cat.** `tools/make_cat.py` (needs Pillow) draws the sleeping cat's four
-breathing frames and writes them into `src/game/cat_frames.inc`, with a
-preview image:
+**Cat.** `tools/make_cat.py` (needs Pillow) draws Mochi's ten frames
+(asleep, looking round, sitting up) and writes them into
+`src/game/cat_frames.inc`, with a preview image:
 
 ```bash
 python3 tools/make_cat.py cat-preview.png src/game/cat_frames.inc

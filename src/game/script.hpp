@@ -23,10 +23,11 @@
 //   offer NAME ...    open a pack offering these stickers
 //   rule NAME         pick the House Rule for the next sealed deck:
 //                     none, court-holiday, tight-budget, low-ceiling, hands-on, slow-hands
-//   setting NAME N    music, sfx, shake, motion (reduced motion)
+//   setting NAME N    music, sfx, rain, shake, motion (reduced motion)
 //   go play|new|title open the game, start a new one or go to the title
 //   menu NAME         open pause, settings, help, confirm, win, seal, workshop, collection,
 //                     pack or album
+//   cat stir|peek|cheer  wake Mochi as a deal would
 //   log TEXT          print a line
 //   expect WHAT ...   check the game state; a failed check makes the run
 //                     exit with code 2. WHAT is one of:
@@ -36,6 +37,7 @@
 //                       seals N    decks N    talent NAME N    rule NAME    back N
 //                       stickers N (on the row)    held yes|no    offer N    waiting N
 //                       album N (kinds kept)    sticker-at SLOT NAME|none
+//                       cat asleep|stir|peek|cheer
 //   quit              end the run
 #pragma once
 #include <sstream>
@@ -64,7 +66,7 @@ private:
     bool loaded_ = false, failed_ = false;
     bool releasePending_ = false;
     int checks_ = 0;
-    void expect(App& app, std::istringstream& ss);
+    void expect(App& app, TableScreen& table, std::istringstream& ss);
     std::string shot_;
     int shotScale_ = 1;
 };

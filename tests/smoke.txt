@@ -80,13 +80,20 @@ key ENTER
 wait 5
 expect screen table
 expect level speed 2
-# A perfect deal ends in the win screen; "Keep shuffling" closes it.
+# A perfect deal ends in the win screen; "Keep shuffling" closes it. Mochi,
+# asleep until now, sits up for it, and is back asleep by the time it closes.
 auto off
 wait 60
+expect cat asleep
 perfect
 key SPACE
-wait 1100
+wait 30
+finish
+wait 2
+expect cat cheer
+wait 1068
 expect overlay win
+expect cat asleep
 key ENTER
 wait 3
 expect overlay none

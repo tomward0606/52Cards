@@ -15,8 +15,8 @@ with the rules in an engine-free core library.
 | Core loop | Done: shuffle → reveal → earn → upgrade, auto-deal, records; sealing decks, Workshop talents, House Rules, Collection | No Daily Deck or achievements yet (§3.7) |
 | Shuffle model | Exact, provably valid, swappable, with an exact odds formula | – |
 | Balance | Simulated: first perfect deck at a median of 1 h 41 min | Mid-game waits reach 4–5 minutes (§3.6) |
-| Visuals | A 2.5D pixel-art room: cards flip down onto a table by a rainy window, with a sleeping cat; custom font, motion and feedback | One scene: no day/night yet, and the cat only sleeps and purrs |
-| Audio | 16 synthesised effects, a music loop and a rain loop, no asset files | One music track |
+| Visuals | A 2.5D pixel-art room: cards flip down onto a table by a rainy window, with a cat who wakes for good deals; custom font, motion and feedback | One scene: no day/night yet |
+| Audio | 17 synthesised effects, a music loop and a rain loop, no asset files | One music track |
 | UX | Tooltips with before → after numbers, hints, keyboard and gamepad | No key remapping, no UI scale option |
 | Accessibility | Symbols as well as colours, reduced motion, shake toggle | No colour-blind palette, no localisation |
 | Platforms | Linux and Windows builds made; core runs anywhere | Windows exe not run yet; macOS untested (§6) |
@@ -290,10 +290,22 @@ The look has been redone as a room.
   the frame, and rain in two layers: short faint streaks far away and longer
   ones close by. Water beads on the glass, and a few drops run down it. A
   candle flickers, a mug of tea steams, a plant sits on the sill, and Mochi
-  the cat sleeps at the back of the table. Mochi breathes in four frames and
-  purrs when stroked. The table, the night sky and the mist are baked into
-  textures when the window size changes; the rain, the candle and the cat
-  are drawn every frame.
+  the cat sleeps at the back of the table. The table, the night sky and the
+  mist are baked into textures when the window size changes; the rain, the
+  candle and the cat are drawn every frame.
+- **Mochi** breathes, purrs when stroked and wakes for the good moments,
+  in three sizes:
+  - *A twitch in a dream* (ears, then tail) when a suit comes home.
+  - *A look round* for a new best deal or longest run, the first full suit
+    or a found sticker pack: head up with a little "!", a glance at you, a
+    slow blink, back to sleep. A stroke keeps a curious cat up, pleased.
+  - *Sitting up*, tail swishing and hearts rising, for a perfect deck or a
+    sealed one.
+
+  A smaller reaction never cuts into a bigger one. For 25 seconds after a
+  look round, a record gets a twitch at most. So the records of a run's
+  first minutes get the most attention, and the cat sleeps more soundly as
+  they get rarer. With reduced motion Mochi sleeps through everything.
 - **2.5D.** The table is drawn in perspective: a point Z units back is drawn
   at D/(D+Z) of its size. The 52 cards lie in a 4×13 grid, one row per
   suit: Hearts at the back, Spades nearest you, 2 up to Ace from left to
@@ -334,10 +346,9 @@ The look has been redone as a room.
   never lose pixels. Large numbers and banners have a soft letterpress
   shadow, not a heavy outline. Superscript digits cover the few numbers too
   big to name ("8.07×10⁶⁷").
-- **Weak spots.** There is one scene. Day and night following the real
-  clock, and the cat waking to watch a big deal, are not built yet. The card
-  faces are simple: a rank and one big pip. The notebook is text-heavy in the
-  late game.
+- **Weak spots.** There is one scene: day and night following the real
+  clock are not built yet. The card faces are simple: a rank and one big
+  pip. The notebook is text-heavy in the late game.
 
 ![A perfect deck](docs/screenshots/perfect-deck.png)
 
@@ -346,10 +357,11 @@ The look has been redone as a room.
 All sound is synthesised at start-up, so there are no audio files to ship or
 license:
 
-- **16 effects:** deal, land, flip, right suit, right rank, exact (pitched up
+- **17 effects:** deal, land, flip, right suit, right rank, exact (pitched up
   a pentatonic scale with the run), suit done, buy, denied, click, hover,
-  riffle, gather, perfect fanfare, toggle, and a purr when you stroke the
-  cat.
+  riffle, gather, perfect fanfare, toggle, a purr when you stroke the cat,
+  and a "mrrp?" when Mochi wakes: a rolled trill whose pitch rises from
+  350 to 560 Hz like a question, muffled at first and opening at the end.
 - **Music:** a 16-bar loop at 84 BPM, about 46 seconds long.
 - **Rain:** a 16-second loop that plays under the music. It is band-passed
   hiss with slow swells, a low murmur, about 22 drop taps a second and the
@@ -367,7 +379,9 @@ each have their own volume setting. With no audio device the game runs
 silently; this was checked on a machine with no sound card.
 
 Weak spots: one music track for hours of play. A composer pass and music
-layers that unlock with progress would add a lot.
+layers that unlock with progress would add a lot. The purr and the trill
+were tuned by measurement (pitch track, spectrum, levels) and need a
+listen on real speakers.
 
 ## 6. Platforms
 

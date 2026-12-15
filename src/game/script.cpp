@@ -99,7 +99,7 @@ bool Script::takeShot(std::string& file, int& scale) {
     return true;
 }
 
-void Script::expect(App& app, std::istringstream& ss) {
+void Script::expect(App& app, TableScreen& table, std::istringstream& ss) {
     std::string what;
     ss >> what;
     std::string got, want;
@@ -161,6 +161,9 @@ void Script::expect(App& app, std::istringstream& ss) {
         int n = 0;
         for (int t = 0; t < fc::kStickerCount; ++t) n += (app.game.meta.album >> t) & 1u;
         got = std::to_string(n);
+    } else if (what == "cat") {
+        ss >> want;
+        got = table.catMood();
     } else if (what == "sticker-at") {
         int slot = 0;
         ss >> slot >> want;
@@ -316,6 +319,7 @@ void Script::step(App& app, TableScreen& table) {
             ss >> name >> v;
             if (name == "music") app.settings.music = v;
             else if (name == "sfx") app.settings.sfx = v;
+            else if (name == "rain") app.settings.rain = v;
             else if (name == "shake") app.settings.shake = v != 0;
             else if (name == "motion") app.settings.reducedMotion = v != 0;
             app.applyAudio();
@@ -341,7 +345,13 @@ void Script::step(App& app, TableScreen& table) {
             else if (name == "album") app.openOverlay(Overlay::Album);
             else if (name == "none") app.overlay = Overlay::None;
         } else if (cmd == "expect") {
-            expect(app, ss);
+            expect(app, table, ss);
+        } else if (cmd == "cat") {
+            std::string mood;
+            ss >> mood;
+            if (mood == "stir") table.scriptCat(scene::CatMood::Stir);
+            else if (mood == "peek") table.scriptCat(scene::CatMood::Peek);
+            else if (mood == "cheer") table.scriptCat(scene::CatMood::Cheer);
         } else if (cmd == "log") {
             std::string rest;
             std::getline(ss, rest);

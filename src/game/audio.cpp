@@ -221,6 +221,36 @@ Buf makeSfx(Sfx s) {
         }
         break;
     }
+    case Mrrp: {
+        // Mochi's "mrrp?": a short rolled trill, closed-mouthed at first and
+        // opening at the end, the pitch rising like a question.
+        Noise rnd;
+        rnd.s = 0xCA7CA7u;
+        const float dur = 0.36f;
+        const int n = static_cast<int>(dur * r);
+        ensure(b, n);
+        float phase = 0, lp = 0, lp2 = 0, breath = 0;
+        for (int i = 0; i < n; ++i) {
+            const float t = static_cast<float>(i) / r, u = t / dur;
+            // 330 Hz rising to 560, settling back a little at the end.
+            const float rise = u < 0.6f ? std::sin(u / 0.6f * 1.5707963f) : 1.0f - (u - 0.6f) / 0.4f * 0.25f;
+            phase += kTau * (330.0f + 230.0f * rise) / r;
+            if (phase > kTau) phase -= kTau;
+            float v = 0;
+            for (int h = 1; h <= 10; ++h) v += std::sin(phase * h) / std::pow(static_cast<float>(h), 0.9f);
+            // The roll: about 27 flutters a second through the first two thirds.
+            const float roll =
+                u < 0.66f ? 0.35f + 0.65f * std::pow(0.5f + 0.5f * std::sin(t * kTau * 27.0f), 1.6f) : 1.0f;
+            // The mouth: muffled, then opening near the end.
+            const float open = u < 0.55f ? 0.0f : std::sin(std::min(1.0f, (u - 0.55f) / 0.3f) * 1.5707963f);
+            lp += (v - lp) * (0.085f + 0.2f * open);
+            lp2 += (lp - lp2) * 0.35f;
+            breath += (rnd.next() - breath) * 0.2f;
+            const float env = std::min(1.0f, t / 0.025f) * std::min(1.0f, (dur - t) / 0.09f);
+            b[static_cast<size_t>(i)] += (lp2 * 0.36f * (1.0f - 0.4f * open) + breath * 0.025f) * roll * env;
+        }
+        break;
+    }
     default: break;
     }
     // A tiny fade-out avoids clicks at the end.
@@ -398,7 +428,7 @@ void init() {
     g_ready = IsAudioDeviceReady();
     if (!g_ready) return;
     const float gaps[SfxCount] = {0.03f, 0.03f, 0.03f, 0.025f, 0.025f, 0.02f, 0.1f, 0.03f,
-                                  0.1f,  0.02f, 0.04f, 0.1f,  0.1f,   0.5f, 0.05f, 1.2f};
+                                  0.1f,  0.02f, 0.04f, 0.1f,  0.1f,   0.5f, 0.05f, 1.2f, 2.0f};
     for (int i = 0; i < SfxCount; ++i) {
         ::Wave w = makeWave(makeSfx(static_cast<Sfx>(i)), kRate, 1.0f);
         Slot& s = g_sfx[i];
@@ -493,7 +523,7 @@ bool exportAll(const char* dir) {
     static const char* const kNames[SfxCount] = {"deal",   "land",   "flip",  "suit_hit", "rank_hit",
                                                  "exact",  "suit_done", "buy", "denied",  "click",
                                                  "hover",  "riffle", "gather", "perfect", "toggle",
-                                                 "purr"};
+                                                 "purr",   "mrrp"};
     bool ok = true;
     for (int i = 0; i < SfxCount; ++i) {
         ::Wave w = makeWave(makeSfx(static_cast<Sfx>(i)), kRate, 1.0f);

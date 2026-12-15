@@ -22,6 +22,7 @@ enum Sfx {
     Perfect,    // the perfect deck fanfare
     Toggle,     // a switch flipped
     Purr,       // the cat, stroked
+    Mrrp,       // the cat, woken by a good deal
     SfxCount
 };
 

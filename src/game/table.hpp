@@ -12,6 +12,7 @@
 #include "../core/stickers.hpp"
 #include "dealer.hpp"
 #include "fx.hpp"
+#include "scene.hpp"
 #include "ui.hpp"
 
 struct App;
@@ -30,6 +31,11 @@ public:
     // Hooks for test scripts.
     void scriptDeal() { wantDeal_ = true; }
     void scriptForcePerfect() { forcePerfect_ = true; }
+    void scriptCat(scene::CatMood m) {
+        cat_.stirRest = cat_.peekRest = 0;
+        wake(m, "");
+    }
+    const char* catMood() const { return cat_.name(); }
 
     // Dealer::Events
     void onGather() override;
@@ -66,6 +72,7 @@ private:
     double cycleSeconds() const;
     std::string hint() const;
     void nextFact();  // pick a new comparison for the odds readout
+    void wake(scene::CatMood m, const char* why);  // Mochi reacts to something good
 
     // Stickers.
     void openPack();                    // buy or open a pack, then show the offer
@@ -109,12 +116,11 @@ private:
     float winTimer_ = -1;   // counts down to the "perfect deck" screen
     bool wantDeal_ = false, forcePerfect_ = false;
     bool firstSuitShown_ = false;  // the "first full suit" banner has played
-    int bestBefore_ = 0;
+    int bestBefore_ = 0, bestRunBefore_ = 0;  // records before this deal
 
-    // The scene's clock (the rain keeps falling behind menus), and the
-    // hearts after the cat has been stroked.
+    // The scene's clock (the rain keeps falling behind menus) and the cat.
     double sceneT_ = 0;
-    float petted_ = 0;
+    scene::Cat cat_;
     int factW_ = 256;  // widest a comparison line may be, in the mist
     int factRows_ = 3;  // and how many lines it may take
 

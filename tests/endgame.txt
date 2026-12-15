@@ -16,13 +16,14 @@ expect overlay win
 click 320 259
 wait 5
 expect overlay seal
-# Seal deck (no House Rules yet: the short dialog).
+# Seal deck (no House Rules yet: the short dialog). Mochi sits up for it.
 click 259 246
 wait 5
 expect decks 1
 expect seals 10
 expect deals 0
 expect overlay workshop
+expect cat cheer
 
 # --- Workshop: Big Tips (6 Seals), then Old Habits (4 Seals).
 click 300 140

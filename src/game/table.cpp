@@ -140,6 +140,7 @@ void TableScreen::celebrateSeal(int seals) {
     fx_.confetti(L.sceneW, 90, fxRng_);
     fx_.kick(2.0f);
     fx_.showBanner("DECK SEALED", "+" + std::to_string(seals) + " Seals. A fresh deck awaits.", pal::gold, 3.0f);
+    wake(scene::CatMood::Cheer, "Sat up to see the deck sealed.");
 }
 
 void TableScreen::refresh() {
@@ -257,7 +258,8 @@ void TableScreen::handleKeys() {
 
 void TableScreen::update(float dt) {
     sceneT_ += dt;  // the rain and the cat carry on behind menus
-    petted_ = std::max(0.0f, petted_ - dt);
+    cat_.still = app_.settings.reducedMotion;
+    cat_.update(dt);
     if (app_.overlay != Overlay::None) return;  // menus pause the game
     fc::GameState& g = app_.game;
     g.stats.playSeconds += dt;
@@ -332,6 +334,7 @@ void TableScreen::startDeal() {
     liveExact_ = liveSuit_ = liveRank_ = liveRun_ = liveBestRun_ = 0;
     liveSection_.fill(0);
     bestBefore_ = g.stats.bestExact;
+    bestRunBefore_ = g.stats.bestCombo;
     autoTimer_ = -1;
     dealer_.start(at, fc::dealTiming(g.lv[fc::kSpeed]), app_.settings.reducedMotion);
 }
@@ -505,8 +508,10 @@ void TableScreen::onReveal(int pos) {
                            "Your first full suit: +" + fc::wholeNumber(r.bonus) + " bonus",
                            pal::suitLight(s), 2.4f);
             fx_.kick(2.0f);
+            wake(scene::CatMood::Peek, "Woke up to see a whole suit.");
         } else {
             audio::play(audio::SuitDone, 0.55f);
+            wake(scene::CatMood::Stir, "");
             fx_.pop(cx, static_cast<float>(mid.y - 12),
                     std::string(kSuitGlyph[s]) + " +" + fc::wholeNumber(r.bonus), pal::goldLight,
                     pal::ink, font::Big, 1.2f, 10);
@@ -564,7 +569,8 @@ void TableScreen::onFinish() {
     }
 
     // Found packs.
-    if (g.packsFoundNew != 0) {
+    const bool found = g.packsFoundNew != 0;
+    if (found) {
         static const char* const kWhy[fc::kFoundCount] = {"your first full suit", "a run of 20", "a run of 30",
                                                           "a run of 40", "a perfect deck"};
         int n = 0, which = 0;
@@ -583,7 +589,9 @@ void TableScreen::onFinish() {
         app_.saveSoon = true;
     }
 
-    if (deal_.exact > bestBefore_ && g.stats.deals > 1 && !deal_.perfect) {
+    const bool newBest = deal_.exact > bestBefore_ && g.stats.deals > 1 && !deal_.perfect;
+    const bool newRun = deal_.bestCombo > bestRunBefore_ && g.stats.deals > 1 && !deal_.perfect;
+    if (newBest) {
         const int gw = font::width("+" + fc::wholeNumber(liveGain_), font::Big);
         fx_.pop(static_cast<float>(L.sumX + gw + 60), static_cast<float>(L.sumY + 14),
                 "New best: " + std::to_string(deal_.exact) + " " + kStar, pal::goldLight, pal::ink, font::Body, 1.8f, 8);
@@ -599,6 +607,16 @@ void TableScreen::onFinish() {
         app_.saveSoon = true;
         if (g.firstPerfectDeal == g.stats.deals) winTimer_ = 3.0f;
     }
+
+    // Mochi wakes for the good ones; the biggest reason wins.
+    if (deal_.perfect) wake(scene::CatMood::Cheer, "Sat up for a perfect deck!");
+    else if (newBest) wake(scene::CatMood::Peek, "Woke up for your best deal yet.");
+    else if (newRun) wake(scene::CatMood::Peek, "Woke up for your longest run yet.");
+    else if (found) wake(scene::CatMood::Peek, "Heard a sticker pack rustle.");
+}
+
+void TableScreen::wake(scene::CatMood m, const char* why) {
+    if (cat_.react(m, why) && cat_.mood != scene::CatMood::Stir) audio::play(audio::Mrrp, 0.7f);
 }
 
 // ---------------------------------------------------------------- geometry
@@ -629,7 +647,7 @@ void TableScreen::frame(float dt) {
     drawOdds();
     scene::drawWindowFrame(sceneT_, still);
     scene::drawTable();
-    scene::drawProps(sceneT_, still, petted_);
+    scene::drawProps(sceneT_, still, cat_);
     drawCat();
 
     const Vector2 shake = fx_.shakeOffset(fxRng_);
@@ -772,15 +790,10 @@ void TableScreen::drawFlyers() {
 }
 
 void TableScreen::drawCat() {
-    // Mochi sleeps through everything, but likes a stroke.
+    // Mochi sleeps through most deals, wakes for the good ones and likes a stroke.
     const ui::State st = ui::item(kIdCat, scene::catRect(), true, false);
-    if (st.clicked) {
-        if (petted_ <= 0.5f) audio::play(audio::Purr, 0.9f);
-        petted_ = 2.0f;
-    }
-    ui::tip(kIdCat, {{"Mochi", pal::ink},
-                     {petted_ > 0 ? "Purring, still fast asleep." : "Fast asleep. The rain makes cats sleepy.",
-                      pal::ink2}});
+    if (st.clicked && cat_.pet()) audio::play(audio::Purr, 0.9f);
+    ui::tip(kIdCat, {{"Mochi", pal::ink}, {cat_.tip(), pal::ink2}});
 }
 
 void TableScreen::drawControls() {

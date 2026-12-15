@@ -51,9 +51,32 @@ void drawWindow(double t, bool still);
 void drawFog(ui::Rect r);  // a patch of misted glass to write on
 void drawWindowFrame(double t, bool still);
 void drawTable();
-// Candle, mug and cat. `petted` counts down after a stroke (hearts float up).
-void drawProps(double t, bool still, float petted);
-ui::Rect catRect();
+
+// Mochi, the cat on the table. Mochi sleeps through most deals but wakes for
+// the good ones: a twitch in a dream, a look round for a record, and sitting
+// up, delighted, for a perfect deck. Strokes start a purr.
+enum class CatMood { Asleep, Stir, Peek, Cheer };
+struct Cat {
+    CatMood mood = CatMood::Asleep;
+    float t = 0;                       // seconds into the reaction
+    float petted = 0;                  // seconds of purring left
+    float asleepFor = 99;              // seconds since falling back asleep
+    float stirRest = 0, peekRest = 0;  // seconds before it reacts again
+    bool still = false;                // reduced motion: sleeps through everything
+    const char* why = "";              // what woke it, for the tooltip
+
+    void update(float dt);
+    // Starts a reaction. A smaller one never cuts into a bigger one, and a
+    // cat that has just looked round only twitches. True if it started.
+    bool react(CatMood m, const char* reason = "");
+    bool pet();  // true when the stroke starts a purr
+    const char* name() const;  // "asleep", "stir", "peek" or "cheer"
+    const char* tip() const;
+};
+
+// Candle, mug and cat.
+void drawProps(double t, bool still, const Cat& cat);
+ui::Rect catRect();  // the sleeping cat, for clicks and tooltips
 
 // Cards. A pose is where a card is and how it is turned: its centre on
 // screen, its size, how far it has turned over (0 face down, 1 face up; the

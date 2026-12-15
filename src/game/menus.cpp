@@ -208,20 +208,18 @@ void TitleScreen::frame(float dt) {
     // The room, as in the game: the window, the table, the candle, the mug
     // and the cat, who can be stroked here too.
     t_ += dt;
-    petted_ = std::max(0.0f, petted_ - dt);
     const bool still = app_.settings.reducedMotion;
+    cat_.still = still;
+    cat_.update(dt);
     scene::drawWindow(t_, still);
     drawLogo(scene::mistRect());
     scene::drawWindowFrame(t_, still);
     scene::drawTable();
-    scene::drawProps(t_, still, petted_);
+    scene::drawProps(t_, still, cat_);
     {
         const ui::State st = ui::item(2100, scene::catRect(), true, false);
-        if (st.clicked) {
-            if (petted_ <= 0.5f) audio::play(audio::Purr, 0.9f);
-            petted_ = 2.0f;
-        }
-        ui::tip(2100, {{"Mochi", pal::ink}, {"Fast asleep. The rain makes cats sleepy.", pal::ink2}});
+        if (st.clicked && cat_.pet()) audio::play(audio::Purr, 0.9f);
+        ui::tip(2100, {{"Mochi", pal::ink}, {cat_.tip(), pal::ink2}});
     }
     drawAttract();
 

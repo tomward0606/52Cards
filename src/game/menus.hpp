@@ -7,6 +7,7 @@
 #include "../core/rng.hpp"
 #include "../core/rules.hpp"
 #include "dealer.hpp"
+#include "scene.hpp"
 #include "ui.hpp"
 
 struct App;
@@ -31,7 +32,7 @@ private:
     fc::DealResult deal_{};
     float wait_ = 0.6f;   // until the next demo deal
     double t_ = 0;        // scene clock
-    float petted_ = 0;    // hearts after stroking the cat
+    scene::Cat cat_;      // Mochi, asleep on the table here too
 };
 
 namespace menus {

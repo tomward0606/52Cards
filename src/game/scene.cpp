@@ -167,8 +167,8 @@ void buildAtlas() {
 }
 
 void buildCat() {
-    Image img = GenImageColor(kCatSpriteW * 4, kCatSpriteH, BLANK);
-    for (int f = 0; f < 4; ++f)
+    Image img = GenImageColor(kCatSpriteW * kCatFrameCount, kCatSpriteH, BLANK);
+    for (int f = 0; f < kCatFrameCount; ++f)
         for (int y = 0; y < kCatSpriteH; ++y)
             for (int x = 0; x < kCatSpriteW; ++x) {
                 Color c;
@@ -451,38 +451,106 @@ void drawMug(double t, bool still) {
 
 Vector2 catBase() { return project(kCatX, kCatZ); }
 
-void drawCat(double t, bool still, float petted) {
+// Frames in cat_frames.inc (tools/make_cat.py draws them).
+enum CatFrame { kInhale, kExhale, kEar, kTailCurl, kPeek, kLook, kBlink, kPleased, kSit, kSitSwish };
+constexpr int kCatLoafH = 26;  // the sleeping loaf fills the bottom rows of a frame
+constexpr float kStirTime = 1.2f, kPeekTime = 3.6f, kCheerTime = 4.4f;
+const char* const kHeart = "\xE2\x99\xA5";
+
+float reactionTime(CatMood m) {
+    switch (m) {
+    case CatMood::Stir: return kStirTime;
+    case CatMood::Peek: return kPeekTime;
+    case CatMood::Cheer: return kCheerTime;
+    default: return 0;
+    }
+}
+
+int catFrame(double t, bool still, const Cat& c) {
+    if (still) return kExhale;
+    const float k = c.t;
+    switch (c.mood) {
+    case CatMood::Stir:  // an ear, then the other, then the tail: still asleep
+        if (k < 0.25f) return kEar;
+        if (k < 0.45f) return kExhale;
+        if (k < 0.65f) return kEar;
+        return kTailCurl;
+    case CatMood::Peek:  // head up to look at the cards, a glance at you, a slow blink, back down
+        if (k < 0.20f) return kEar;
+        if (k < 0.35f) return kBlink;
+        if (k > 3.30f) return kExhale;
+        if (k > 2.90f) return kBlink;
+        if (c.petted > 0) return kPleased;
+        if (k < 1.60f) return kPeek;
+        if (k < 1.72f) return kBlink;
+        if (k < 2.50f) return kLook;
+        return kPeek;
+    case CatMood::Cheer:  // up on its paws, tail swishing, then a pleased settle
+        if (k < 0.15f) return kEar;
+        if (k < 0.45f) return kPeek;
+        if (k < 3.45f) return std::fmod(k - 0.45f, 0.6f) < 0.3f ? kSit : kSitSwish;
+        if (k < 3.85f) return kPleased;
+        if (k < 4.15f) return kBlink;
+        return kExhale;
+    default:
+        break;
+    }
+    // Asleep: breathing, an ear twitching now and then, the tail tip curling.
+    int f = std::fmod(t, 3.8) < 1.7 ? kInhale : kExhale;
+    if (std::fmod(t, 13.0) < 0.22) f = kEar;
+    if (std::fmod(t + 5.0, 9.0) < 0.5 || c.petted > 0) f = kTailCurl;
+    return f;
+}
+
+void drawCat(double t, bool still, const Cat& cat) {
     const Vector2 b = catBase();
     const int bx = iround(b.x), by = iround(b.y);
     DrawEllipse(bx + 3, by - 1, 24, 4, pal::alpha(pal::ink, 0.35f));
-    int f = 1;  // breathing out
-    if (!still) {
-        if (std::fmod(t, 3.8) < 1.7) f = 0;  // breathing in
-        if (std::fmod(t, 13.0) < 0.22) f = 2;  // an ear twitches
-        if (std::fmod(t + 5.0, 9.0) < 0.5 || petted > 0) f = 3;  // the tail tip curls
-    }
+    const int f = catFrame(t, still, cat);
     const int x = bx - kCatSpriteW / 2, y = by - kCatSpriteH + 1;
+    const int top = by - kCatLoafH + 1;  // where the sleeping loaf's frame starts
     DrawTextureRec(g_cat,
                    Rectangle{static_cast<float>(f * kCatSpriteW), 0, static_cast<float>(kCatSpriteW),
                              static_cast<float>(kCatSpriteH)},
                    Vector2{static_cast<float>(x), static_cast<float>(y)}, WHITE);
-    // Zzz, drifting up from the head.
-    if (!still) {
+    // Zzz, drifting up from the head, and back a moment after it wakes.
+    const float zz = cat.mood == CatMood::Asleep ? clampf((cat.asleepFor - 0.8f) / 1.5f, 0, 1) : 0.0f;
+    if (!still && zz > 0) {
         for (int i = 0; i < 3; ++i) {
             const float k = static_cast<float>(std::fmod(t * 0.28 + i / 3.0, 1.0));
-            const float a = std::sin(k * kPi);
+            const float a = std::sin(k * kPi) * zz;
             const int zx = x + 4 + iround(k * 12.0f + std::sin(k * 9.0f) * 1.5f);
-            const int zy = y + 6 - iround(k * 20.0f);
+            const int zy = top + 6 - iround(k * 20.0f);
             font::draw(i == 1 ? "Z" : "z", zx, zy, pal::alpha(pal::rgb(0xDCE4FF), a * 0.85f));
         }
     }
-    // Hearts after a stroke.
-    if (petted > 0) {
+    // A little "!" as it notices.
+    if (cat.mood == CatMood::Peek && cat.t > 0.2f && cat.t < 1.2f) {
+        const float k = (cat.t - 0.2f) / 1.0f;
+        const int rise = iround(std::min(k * 6.0f, 1.0f) * 3.0f);
+        font::draw("!", x + 11, top - 8 - rise, pal::alpha(pal::rgb(0xFFF0B8), 1.0f - clampf((k - 0.6f) / 0.4f, 0, 1)));
+    }
+    // Hearts rising while it sits up.
+    if (cat.mood == CatMood::Cheer) {
+        const float fade = clampf((3.7f - cat.t) / 0.4f, 0, 1);
         for (int i = 0; i < 3; ++i) {
-            const float k = clampf((2.0f - petted) * 0.7f - i * 0.25f, 0, 1);
+            const float k0 = (cat.t - 0.6f) * 0.8f - static_cast<float>(i) / 3.0f;
+            if (k0 < 0 || cat.t > 3.7f) continue;
+            const float k = std::fmod(k0, 1.0f);
+            const int hx = x + 27 + i * 5 + iround(std::sin(k * 6.0f + static_cast<float>(i) * 2.0f) * 2.0f);
+            const int hy = top - 12 - iround(k * 14.0f);
+            font::draw(kHeart, hx, hy,
+                       pal::alpha(pal::rgb(i == 1 ? 0xFFC4CF : 0xFF8FA3), std::sin(k * kPi) * fade));
+        }
+    }
+    // Hearts after a stroke.
+    if (cat.petted > 0) {
+        const bool up = cat.mood == CatMood::Peek || cat.mood == CatMood::Cheer;
+        for (int i = 0; i < 3; ++i) {
+            const float k = clampf((2.0f - cat.petted) * 0.7f - static_cast<float>(i) * 0.25f, 0, 1);
             if (k <= 0 || k >= 1) continue;
-            font::draw("\xE2\x99\xA5", x + 14 + i * 8 + iround(std::sin(k * 6.0f + i) * 2.0f), y + 4 - iround(k * 18.0f),
-                       pal::alpha(pal::rgb(0xFF8FA3), 1.0f - k));
+            font::draw(kHeart, x + 14 + i * 8 + iround(std::sin(k * 6.0f + static_cast<float>(i)) * 2.0f),
+                       top + (up ? -2 : 4) - iround(k * 18.0f), pal::alpha(pal::rgb(0xFF8FA3), 1.0f - k));
         }
     }
 }
@@ -682,15 +750,90 @@ void drawWindowFrame(double t, bool still) {
 
 void drawTable() { DrawTexture(g_table, 0, G.tableY, WHITE); }
 
-void drawProps(double t, bool still, float petted) {
+void drawProps(double t, bool still, const Cat& cat) {
     drawMug(t, still);
     drawCandle(t, still);
-    drawCat(t, still, petted);
+    drawCat(t, still, cat);
 }
 
 ui::Rect catRect() {
     const Vector2 b = catBase();
-    return ui::Rect{iround(b.x) - kCatSpriteW / 2, iround(b.y) - kCatSpriteH + 1, kCatSpriteW, kCatSpriteH};
+    return ui::Rect{iround(b.x) - kCatSpriteW / 2, iround(b.y) - kCatLoafH + 1, kCatSpriteW, kCatLoafH};
+}
+
+// ------------------------------------------------------------ Mochi
+
+void Cat::update(float dt) {
+    stirRest = std::max(0.0f, stirRest - dt);
+    peekRest = std::max(0.0f, peekRest - dt);
+    petted = std::max(0.0f, petted - dt);
+    if (mood == CatMood::Asleep) {
+        asleepFor += dt;
+        return;
+    }
+    // A stroke keeps a curious cat up a little longer.
+    const bool held = mood == CatMood::Peek && petted > 0 && t > 1.0f && t < 2.4f;
+    if (!held) t += dt;
+    if (t >= reactionTime(mood)) {
+        mood = CatMood::Asleep;
+        t = 0;
+        asleepFor = 0;
+        why = "";
+    }
+}
+
+bool Cat::react(CatMood m, const char* reason) {
+    if (still) return false;
+    switch (m) {
+    case CatMood::Stir:
+        if (mood != CatMood::Asleep || stirRest > 0) return false;
+        stirRest = 15.0f;
+        break;
+    case CatMood::Peek:
+        if (mood == CatMood::Peek || mood == CatMood::Cheer) return false;
+        if (peekRest > 0) return react(CatMood::Stir, reason);
+        peekRest = 25.0f;
+        stirRest = 15.0f;
+        break;
+    case CatMood::Cheer:
+        if (mood == CatMood::Cheer) return false;
+        peekRest = 25.0f;
+        stirRest = 15.0f;
+        break;
+    default:
+        return false;
+    }
+    mood = m;
+    t = 0;
+    why = reason ? reason : "";
+    return true;
+}
+
+bool Cat::pet() {
+    const bool starts = petted <= 0.5f;
+    petted = 2.0f;
+    return starts;
+}
+
+const char* Cat::name() const {
+    switch (mood) {
+    case CatMood::Stir: return "stir";
+    case CatMood::Peek: return "peek";
+    case CatMood::Cheer: return "cheer";
+    default: return "asleep";
+    }
+}
+
+const char* Cat::tip() const {
+    const bool told = why != nullptr && why[0] != 0;
+    switch (mood) {
+    case CatMood::Stir: return "Twitching in a dream.";
+    case CatMood::Peek:
+        if (petted > 0) return "Purring. Mochi likes that.";
+        return told ? why : "Awake for a moment, watching the cards.";
+    case CatMood::Cheer: return told ? why : "Sitting up, delighted.";
+    default: return petted > 0 ? "Purring, still fast asleep." : "Fast asleep. The rain makes cats sleepy.";
+    }
 }
 
 // ------------------------------------------------------------ cards

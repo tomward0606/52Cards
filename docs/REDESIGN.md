@@ -100,7 +100,9 @@ upon the table sleeping soundly".
   the glass. A candle and a mug of tea share the table, and a plant sits
   on the sill. Details are in [DESIGN.md](../DESIGN.md) §4.
 - **The mascot** is a cat, Mochi, asleep at the back of the table. Mochi
-  breathes, and purrs when stroked.
+  breathes and purrs when stroked. Mochi twitches in a dream when a suit
+  comes home, looks round with a "mrrp?" for a new record, and sits up
+  with hearts for a perfect deck.
 - **Stationery UI.** Upgrades and records are entries in a spiral notebook
   rather than index cards in a card file. The odds are written in the mist
   on the window rather than on a desk calendar, and the title is written
@@ -110,9 +112,9 @@ upon the table sleeping soundly".
 - **Sound.** A synthesised rain loop plays under the music, with its own
   volume setting, and the cat has a purr.
 
-Not built from A: day and night following the real clock, the cat reacting
-to big deals, sticky notes, a wax stamp for sealing, and a new font (the
-custom font is kept, with the softer shadow).
+Not built from A: day and night following the real clock, sticky notes, a
+wax stamp for sealing, and a new font (the custom font is kept, with the
+softer shadow).
 
 ---
 
